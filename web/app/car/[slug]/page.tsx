@@ -18,7 +18,8 @@ import {
   Printer,
   FileJson,
   Radio,
-  ArrowLeftRight
+  ArrowLeftRight,
+  Calculator
 } from "lucide-react";
 import {
   TargetCallout,
@@ -32,10 +33,20 @@ import {
 import { ChassisSwitcher } from "@/components/navigation/chassis-switcher";
 import { PitWallDrawer } from "@/components/blueprint/pit-wall-drawer";
 import {
+  TorqueCalculatorModal,
+  GradeId
+} from "@/components/blueprint/torque-calculator-modal";
+import {
   exportBomCsv,
   exportDossierJson,
   formatDossierMarkdown
 } from "@/lib/export-dossier";
+import {
+  MATERIAL_FILTER_CHIPS,
+  MaterialFilterId,
+  matchesMaterialFilter,
+  extractFastenerSpec
+} from "@/lib/part-filters";
 import { CarDetail, getCarBySlug, PitWallPartContext } from "@/lib/api";
 import { VEHICLE_ROSTER, toBenchmarkCarMeta } from "@/data/vehicle-roster";
 
@@ -74,6 +85,16 @@ export default function CarCadTerminalPage({ params }: PageProps) {
   // Progressive disclosure drawer tracking per card
   const [expandedCardIds, setExpandedCardIds] = useState<Record<number, boolean>>({});
   const [filterIsolatedOnly, setFilterIsolatedOnly] = useState<boolean>(false);
+  const [activeMaterialFilter, setActiveMaterialFilter] = useState<MaterialFilterId>("all");
+
+  // Torque calculator modal state
+  const [calcOpen, setCalcOpen] = useState(false);
+  const [calcPrefill, setCalcPrefill] = useState<{
+    threadId?: string | null;
+    gradeId?: GradeId | null;
+    referenceNm?: number | null;
+    label?: string | null;
+  }>({});
 
   const toggleCardDossier = (partId: number) => {
     setExpandedCardIds((prev) => ({
@@ -177,13 +198,44 @@ export default function CarCadTerminalPage({ params }: PageProps) {
     }
   }, [selectedCalloutId]);
 
-  // Filtered or full pins list depending on user preference
-  const displayedPins = useMemo(() => {
+  // Reset material filter when switching vehicles
+  useEffect(() => {
+    setActiveMaterialFilter("all");
+  }, [carKey]);
+
+  // Base list after optional tier isolation filter
+  const tierScopedPins = useMemo(() => {
     if (filterIsolatedOnly && activeTier !== "all") {
       return allPins.filter((p) => p.tier === activeTier);
     }
     return allPins;
   }, [allPins, filterIsolatedOnly, activeTier]);
+
+  // Counts per material/substrate chip within current tier scope
+  const materialChipCounts = useMemo(() => {
+    const counts = {} as Record<MaterialFilterId, number>;
+    for (const chip of MATERIAL_FILTER_CHIPS) {
+      counts[chip.id] = tierScopedPins.filter((p) => matchesMaterialFilter(p, chip.id)).length;
+    }
+    return counts;
+  }, [tierScopedPins]);
+
+  // Final displayed pins (AND combination of tier scope + material filter)
+  const displayedPins = useMemo(() => {
+    if (activeMaterialFilter === "all") return tierScopedPins;
+    return tierScopedPins.filter((p) => matchesMaterialFilter(p, activeMaterialFilter));
+  }, [tierScopedPins, activeMaterialFilter]);
+
+  const openTorqueCalcForPart = useCallback((part: TargetCallout) => {
+    const parsed = extractFastenerSpec(part);
+    setCalcPrefill({
+      threadId: parsed.threadId,
+      gradeId: parsed.gradeId,
+      referenceNm: parsed.torqueNm,
+      label: `[${part.num}] ${part.name}`,
+    });
+    setCalcOpen(true);
+  }, []);
 
   const livePartCount = liveCarData?.parts?.length ?? allPins.length;
 
@@ -552,6 +604,18 @@ export default function CarCadTerminalPage({ params }: PageProps) {
               <div className="print-hide flex flex-wrap items-center gap-1.5 font-mono text-[11px] tabular-nums">
                 <button
                   type="button"
+                  onClick={() => {
+                    setCalcPrefill({});
+                    setCalcOpen(true);
+                  }}
+                  className="px-2.5 py-1.5 rounded-lg bg-[#0D111A]/95 border border-[#00E5FF]/40 hover:border-[#00E5FF] hover:bg-[#00E5FF] text-[#00E5FF] hover:text-black font-bold transition-colors flex items-center gap-1.5 cursor-pointer"
+                  title="Open ISO Fastener Torque & Unit Calculator"
+                >
+                  <Calculator className="w-3 h-3" />
+                  <span>TORQUE CALC</span>
+                </button>
+                <button
+                  type="button"
                   onClick={() => setPitWallOpen(true)}
                   className="px-2.5 py-1.5 rounded-lg bg-[#0D111A]/95 border border-[#D2FF00]/40 hover:border-[#D2FF00] hover:bg-[#D2FF00] text-[#D2FF00] hover:text-black font-bold transition-colors flex items-center gap-1.5 cursor-pointer"
                   title="Open AI Pit-Wall Engineering Drawer"
@@ -638,11 +702,61 @@ export default function CarCadTerminalPage({ params }: PageProps) {
                   </button>
                 </>
               )}
+              <span className="ml-auto text-[10px] font-bold text-slate-400">
+                SHOWING {displayedPins.length} / {tierScopedPins.length}
+              </span>
+            </div>
+
+            {/* Material & Substrate Filter Chips */}
+            <div className="print-hide flex flex-wrap items-center gap-1.5 pt-2 border-t border-white/5 tabular-nums">
+              <span className="text-[10px] font-bold uppercase text-slate-500 mr-1">
+                SUBSTRATE:
+              </span>
+              {MATERIAL_FILTER_CHIPS.map((chip) => {
+                const count = materialChipCounts[chip.id] ?? 0;
+                const isActive = activeMaterialFilter === chip.id;
+                const isDisabled = chip.id !== "all" && count === 0;
+                return (
+                  <button
+                    key={chip.id}
+                    type="button"
+                    disabled={isDisabled}
+                    onClick={() => setActiveMaterialFilter(chip.id)}
+                    className={`px-2.5 py-1 rounded-md text-[10px] font-mono font-bold border transition-colors whitespace-nowrap ${
+                      isActive
+                        ? "bg-[#D2FF00] text-black border-[#D2FF00]"
+                        : isDisabled
+                        ? "bg-[#090C12] text-slate-600 border-white/5 opacity-50 cursor-not-allowed"
+                        : "bg-[#0D111A]/95 text-slate-300 border-white/10 hover:border-[#D2FF00]/60 hover:text-[#D2FF00] cursor-pointer"
+                    }`}
+                  >
+                    {chip.label} ({count})
+                  </button>
+                );
+              })}
             </div>
           </div>
 
           {/* Cards Grid: 1 or 2 columns of clean, beginner-friendly cards */}
           <div className="p-4 sm:p-6 grid grid-cols-1 md:grid-cols-2 gap-4">
+            {displayedPins.length === 0 && (
+              <div className="col-span-full py-12 px-4 rounded-xl bg-[#07090E] border border-white/10 text-center space-y-3">
+                <div className="text-xs font-bold text-slate-300 uppercase">
+                  NO COMPONENTS MATCH ACTIVE FILTERS
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveMaterialFilter("all");
+                    setActiveTier("all");
+                    setFilterIsolatedOnly(false);
+                  }}
+                  className="px-4 py-2 rounded-lg bg-[#D2FF00] text-black font-black text-[11px] uppercase tracking-wider cursor-pointer hover:bg-[#e2ff40] transition-colors"
+                >
+                  [ CLEAR FILTERS ]
+                </button>
+              </div>
+            )}
             {displayedPins.map((part) => {
               const isSelected = activeCallout?.id === part.id;
               const isHovered =
@@ -650,6 +764,8 @@ export default function CarCadTerminalPage({ params }: PageProps) {
                 hoveredCalloutId === part.id;
               const isTierMatch = activeTier === "all" || part.tier === activeTier;
               const isExpanded = expandedCardIds[part.id] || false;
+              const fastenerSpec = extractFastenerSpec(part);
+              const hasCalcSpec = Boolean(fastenerSpec.threadId || fastenerSpec.torqueNm);
 
               // Border glow state
               const isPapaya = glowColor === "papaya" && isSelected;
@@ -732,6 +848,19 @@ export default function CarCadTerminalPage({ params }: PageProps) {
                     <span className="px-2 py-0.5 rounded bg-[#131B2A] text-amber-300 border border-amber-800/40">
                       {part.wearVisual || "Wear: High Endurance"}
                     </span>
+                    {hasCalcSpec && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openTorqueCalcForPart(part);
+                        }}
+                        className="print-hide px-2 py-0.5 rounded bg-[#0D111A] border border-[#00E5FF]/40 hover:bg-[#00E5FF] text-[#00E5FF] hover:text-black font-bold transition-colors cursor-pointer"
+                        title="Open torque calculator prefilled with this fastener"
+                      >
+                        [ CALC ]
+                      </button>
+                    )}
                   </div>
 
                   {/* Progressive Disclosure Toggle Button */}
@@ -821,6 +950,15 @@ export default function CarCadTerminalPage({ params }: PageProps) {
         carName={carInfo.name}
         activePart={activePitWallPart}
         onClearPartContext={() => setContextCleared(true)}
+      />
+
+      <TorqueCalculatorModal
+        open={calcOpen}
+        onClose={() => setCalcOpen(false)}
+        initialThreadId={calcPrefill.threadId}
+        initialGradeId={calcPrefill.gradeId}
+        initialReferenceNm={calcPrefill.referenceNm}
+        contextPartLabel={calcPrefill.label}
       />
     </div>
   );
