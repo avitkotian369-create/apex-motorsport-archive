@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useMemo, useRef } from "react";
+import Link from "next/link";
 import {
   Search,
   ShieldAlert,
@@ -10,12 +11,14 @@ import {
   Database,
   Wind,
   Layers,
-  Cpu
+  Cpu,
+  ArrowLeftRight
 } from "lucide-react";
 import { VEHICLE_ROSTER } from "@/data/vehicle-roster";
 import { CadTerminalCard } from "@/components/blueprint/cad-terminal-card";
 import { RevPreloader } from "@/components/preloader/rev-preloader";
 import { Hero } from "@/components/hero/hero";
+import { openCommandPalette } from "@/components/command-palette";
 
 interface EditorialArticle {
   id: string;
@@ -161,18 +164,30 @@ export default function MotorsportHomePage() {
             </div>
           </div>
 
-          <div className="flex items-center gap-3 text-xs font-mono">
+          <div className="flex items-center gap-2 sm:gap-3 text-xs font-mono shrink-0">
             <button
               onClick={scrollToVehicles}
-              className="hidden md:flex items-center gap-1.5 px-3 py-1.5 rounded border border-[#222838] bg-[#0E121B] hover:border-[#D2FF00]/50 hover:text-[#D2FF00] transition-colors cursor-pointer"
+              className="hidden lg:flex items-center gap-1.5 px-3 py-1.5 rounded border border-[#222838] bg-[#0E121B] hover:border-[#D2FF00]/50 hover:text-[#D2FF00] transition-colors cursor-pointer"
             >
               <Compass className="w-3.5 h-3.5" />
-              <span>KNOLLING CATALOG DECK</span>
+              <span>KNOLLING DECK</span>
             </button>
-            <div className="flex items-center gap-2 px-2.5 py-1 rounded bg-[#10141E] border border-[#1E2433] text-[11px] text-[#8A95A8]">
-              <span className="w-2 h-2 rounded-full bg-[#D2FF00] animate-ping" />
-              <span>CAD V4.5 LIVE</span>
-            </div>
+            <Link
+              href="/compare"
+              className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded border border-[#222838] bg-[#0E121B] hover:border-[#00E5FF]/60 hover:text-[#00E5FF] transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <ArrowLeftRight className="w-3.5 h-3.5 text-[#00E5FF]" />
+              <span>COMPARE</span>
+            </Link>
+            <button
+              type="button"
+              onClick={openCommandPalette}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded border border-white/15 bg-[#0D111A]/95 hover:border-[#D2FF00] hover:text-[#D2FF00] text-slate-300 transition-colors cursor-pointer whitespace-nowrap tabular-nums"
+              title="Open command palette (Cmd/Ctrl+K)"
+            >
+              <Search className="w-3.5 h-3.5 text-[#D2FF00]" />
+              <span className="hidden sm:inline">[ ⌘K ]</span>
+            </button>
           </div>
         </div>
       </header>

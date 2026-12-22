@@ -17,7 +17,8 @@ import {
   Check,
   Printer,
   FileJson,
-  Radio
+  Radio,
+  ArrowLeftRight
 } from "lucide-react";
 import {
   TargetCallout,
@@ -36,139 +37,15 @@ import {
   formatDossierMarkdown
 } from "@/lib/export-dossier";
 import { CarDetail, getCarBySlug, PitWallPartContext } from "@/lib/api";
+import { VEHICLE_ROSTER, toBenchmarkCarMeta } from "@/data/vehicle-roster";
 
 interface PageProps {
   params: Promise<{ slug: string }>;
 }
 
-export const CAR_META: Record<string, BenchmarkCarMeta> = {
-  "porsche-911-gt3-rs": {
-    name: "PORSCHE 911 GT3 RS",
-    subtitle: "992.1 Weissach Package Track Homologation",
-    badge: "WEISSACH TRACK HOMOLOGATION",
-    engine: "MA1.77 // 4.0L FLAT-6",
-    engineSubtext: "Naturally Aspirated Direct Injection • Dry Sump",
-    power: "525 PS (386 kW)",
-    redline: "9,000 RPM",
-    dryWeight: "1,450 kg (DIN)",
-    aeroBalance: "860 kg @ 285 km/h",
-    defaultCutaway: "/assets/porsche-gt3rs-knolling-teardown.jpg",
-    cinematicHeroImageUrl: "/assets/porsche-gt3rs-hero.jpg",
-    knollingTeardownImageUrl: "/assets/porsche-gt3rs-knolling-teardown.jpg",
-    dimensions: {
-      wheelbase: "2,457 mm",
-      trackFront: "1,630 mm",
-      trackRear: "1,580 mm",
-      overallLength: "4,572 mm",
-      overallHeight: "1,322 mm"
-    }
-  },
-  "bmw-m4-csl": {
-    name: "BMW M4 CSL",
-    subtitle: "G82 Competition Sport Lightweight (-100 kg)",
-    badge: "CSL LIGHTWEIGHT HOMOLOGATION",
-    engine: "S58B30T0 // 3.0L TWIN-TURBO",
-    engineSubtext: "Closed-Deck Bi-Turbo I6 • 3D Printed Head Core",
-    power: "550 PS (405 kW)",
-    redline: "7,200 RPM",
-    dryWeight: "1,625 kg (DIN)",
-    aeroBalance: "220 kg @ 250 km/h",
-    defaultCutaway: "/assets/bmw-m4-knolling-teardown.jpg",
-    cinematicHeroImageUrl: "/assets/bmw-m4-hero.jpg",
-    knollingTeardownImageUrl: "/assets/bmw-m4-knolling-teardown.jpg",
-    dimensions: {
-      wheelbase: "2,857 mm",
-      trackFront: "1,623 mm",
-      trackRear: "1,608 mm",
-      overallLength: "4,794 mm",
-      overallHeight: "1,386 mm"
-    }
-  },
-  "mclaren-f1-xp5": {
-    name: "MCLAREN F1 (XP5)",
-    subtitle: "Central Cockpit Le Mans Production Speed Record",
-    badge: "LE MANS BENCHMARK HOMOLOGATION",
-    engine: "BMW S70/2 // 6.1L 60° V12",
-    engineSubtext: "Naturally Aspirated 48-Valve • Pure Gold Foil Bay",
-    power: "627 PS (461 kW)",
-    redline: "7,500 RPM",
-    dryWeight: "1,138 kg (Dry)",
-    aeroBalance: "Active Dynamic Brake Foil",
-    defaultCutaway: "/assets/mclaren-f1-knolling-teardown.jpg",
-    cinematicHeroImageUrl: "/assets/mclaren-f1-hero.jpg",
-    knollingTeardownImageUrl: "/assets/mclaren-f1-knolling-teardown.jpg",
-    dimensions: {
-      wheelbase: "2,718 mm",
-      trackFront: "1,568 mm",
-      trackRear: "1,472 mm",
-      overallLength: "4,288 mm",
-      overallHeight: "1,140 mm"
-    }
-  },
-  "volkswagen-golf-r-mk8": {
-    name: "VOLKSWAGEN GOLF R",
-    subtitle: "Mk8 20 Years Edition • MQB Evo Architecture",
-    badge: "20 YEARS HOMOLOGATION SPEC",
-    engine: "EA888 GEN 4 // 2.0L TSI",
-    engineSubtext: "Continental Turbocharged Direct Injection • 350 Bar",
-    power: "320 PS (235 kW)",
-    redline: "6,800 RPM",
-    dryWeight: "1,551 kg (DIN)",
-    aeroBalance: "R-Performance Aero Foil",
-    defaultCutaway: "/assets/vw-golfr-knolling-teardown.jpg",
-    cinematicHeroImageUrl: "/assets/vw-golfr-hero.jpg",
-    knollingTeardownImageUrl: "/assets/vw-golfr-knolling-teardown.jpg",
-    dimensions: {
-      wheelbase: "2,628 mm",
-      trackFront: "1,539 mm",
-      trackRear: "1,514 mm",
-      overallLength: "4,290 mm",
-      overallHeight: "1,458 mm"
-    }
-  },
-  "ferrari-f40": {
-    name: "FERRARI F40",
-    subtitle: "Tipo F120AB Kevlar-Nomex Clamshell Homologation",
-    badge: "TIPO F120AB HOMOLOGATION",
-    engine: "TIPO F120A // 2.9L TT V8",
-    engineSubtext: "Twin IHI Turbocharged 90° V8 • Behr Intercooled",
-    power: "478 PS (352 kW)",
-    redline: "7,750 RPM",
-    dryWeight: "1,100 kg (Dry)",
-    aeroBalance: "Fixed Composite Gurney Wing",
-    defaultCutaway: "/assets/ferrari-f40-knolling-teardown.jpg",
-    cinematicHeroImageUrl: "/assets/ferrari-f40-hero.jpg",
-    knollingTeardownImageUrl: "/assets/ferrari-f40-knolling-teardown.jpg",
-    dimensions: {
-      wheelbase: "2,450 mm",
-      trackFront: "1,594 mm",
-      trackRear: "1,606 mm",
-      overallLength: "4,358 mm",
-      overallHeight: "1,124 mm"
-    }
-  },
-  "nissan-skyline-gtr-r34": {
-    name: "NISSAN SKYLINE GT-R (R34)",
-    subtitle: "V-Spec II Nürburgring Spec • ATTESA E-TS Pro AWD",
-    badge: "V-SPEC II NÜRBURGRING HOMOLOGATION",
-    engine: "RB26DETT // 2.6L TT I6",
-    engineSubtext: "Twin Ceramic Turbochargers • 6 Individual Throttles",
-    power: "280+ PS (206 kW)",
-    redline: "8,000 RPM",
-    dryWeight: "1,560 kg (DIN)",
-    aeroBalance: "Carbon Ground Effect Diffuser",
-    defaultCutaway: "/assets/skyline-r34-knolling-teardown.jpg",
-    cinematicHeroImageUrl: "/assets/skyline-r34-hero.jpg",
-    knollingTeardownImageUrl: "/assets/skyline-r34-knolling-teardown.jpg",
-    dimensions: {
-      wheelbase: "2,665 mm",
-      trackFront: "1,480 mm",
-      trackRear: "1,490 mm",
-      overallLength: "4,600 mm",
-      overallHeight: "1,360 mm"
-    }
-  }
-};
+export const CAR_META: Record<string, BenchmarkCarMeta> = Object.fromEntries(
+  VEHICLE_ROSTER.map((vehicle) => [vehicle.slug, toBenchmarkCarMeta(vehicle)])
+);
 
 export default function CarCadTerminalPage({ params }: PageProps) {
   const resolvedParams = use(params);
@@ -439,6 +316,18 @@ export default function CarCadTerminalPage({ params }: PageProps) {
                 {dataSource === "live" ? "DATA: LIVE API" : "DATA: ARCHIVE CACHE"}
               </span>
             </div>
+
+            <Link
+              href={
+                carKey === "bmw-m4-csl"
+                  ? "/compare?a=bmw-m4-csl&b=porsche-911-gt3-rs"
+                  : `/compare?a=bmw-m4-csl&b=${encodeURIComponent(carKey)}`
+              }
+              className="hidden md:flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#0D111A]/95 border border-[#00E5FF]/40 hover:bg-[#00E5FF] text-[#00E5FF] hover:text-black font-bold transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <ArrowLeftRight className="w-3 h-3 shrink-0" />
+              <span>{carKey === "bmw-m4-csl" ? "[ COMPARE → ]" : "[ VS M4 CSL ]"}</span>
+            </Link>
 
             <button
               type="button"
