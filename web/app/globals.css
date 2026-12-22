@@ -285,3 +285,67 @@ body {
   }
 }
 
+/* Clean print stylesheet for engineering dossier / BOM printouts */
+@media print {
+  @page {
+    margin: 14mm;
+  }
+
+  body,
+  html {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    overflow: visible !important;
+  }
+
+  .bg-cad-grid {
+    background-image: none !important;
+    background-color: #ffffff !important;
+  }
+
+  .motorsport-bg-underlay {
+    display: none !important;
+  }
+
+  header,
+  .print-hide {
+    display: none !important;
+  }
+
+  main {
+    max-width: 100% !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+
+  section,
+  article,
+  div {
+    box-shadow: none !important;
+    text-shadow: none !important;
+  }
+
+  .print-surface {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    border-color: #cbd5e1 !important;
+  }
+
+  .print-surface h1,
+  .print-surface h2,
+  .print-surface h3,
+  .print-surface strong,
+  .print-surface span,
+  .print-surface p {
+    color: #0f172a !important;
+    background-color: transparent !important;
+  }
+
+  .print-card {
+    break-inside: avoid;
+    page-break-inside: avoid;
+    background: #ffffff !important;
+    border: 1px solid #cbd5e1 !important;
+  }
+}
+

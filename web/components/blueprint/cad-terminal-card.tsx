@@ -126,7 +126,13 @@ export function CadTerminalCard({ car, priority = false }: CadTerminalCardProps)
             />
 
             {/* Dark Vignette Overlay & Floor Horizon */}
-            <div className="absolute inset-0 pointer-events-none bg-[radial-gradient(circle_at_center,transparent_45%,rgba(4,6,8,0.92)_100%)] z-10 shadow-[inset_0_0_50px_rgba(0,0,0,0.85)]" />
+            <div
+              className={`absolute inset-0 pointer-events-none z-10 shadow-[inset_0_0_50px_rgba(0,0,0,0.85)] ${
+                car.backdropDim
+                  ? "bg-[radial-gradient(ellipse_at_center,rgba(6,8,14,0.08)_30%,rgba(4,6,8,0.96)_92%)]"
+                  : "bg-[radial-gradient(circle_at_center,transparent_45%,rgba(4,6,8,0.92)_100%)]"
+              }`}
+            />
 
             {/* Floor Ambient Glow Beneath the Tires Matching Car Theme */}
             <div
@@ -154,7 +160,7 @@ export function CadTerminalCard({ car, priority = false }: CadTerminalCardProps)
                   alt={`${car.brand} ${car.model} Cinematic Assembled Chassis`}
                   fill
                   sizes="(max-width: 1024px) 100vw, 50vw"
-                  className="object-contain p-2 filter brightness-100 contrast-105 group-hover:scale-[1.02] transition-transform duration-500"
+                  className={`object-contain p-2 filter ${car.heroImageFilter || "brightness-100 contrast-105"} group-hover:scale-[1.02] transition-transform duration-500`}
                   priority={priority}
                   onError={() => setHeroImageFailed(true)}
                 />

@@ -11,7 +11,12 @@ import {
   Flame,
   Scale,
   Wrench,
-  Wind
+  Wind,
+  Download,
+  Copy,
+  Check,
+  Printer,
+  FileJson
 } from "lucide-react";
 import {
   TargetCallout,
@@ -23,7 +28,11 @@ import {
   BenchmarkCarMeta
 } from "@/components/blueprint/blueprint-canvas";
 import { ChassisSwitcher } from "@/components/navigation/chassis-switcher";
-import { automotiveApi } from "@/lib/api";
+import {
+  exportBomCsv,
+  exportDossierJson,
+  formatDossierMarkdown
+} from "@/lib/export-dossier";
 
 interface PageProps {
   params: Promise<{ slug: string }>;
@@ -202,6 +211,16 @@ export default function CarCadTerminalPage({ params }: PageProps) {
   // Two-way synchronization row refs
   const cardRefs = useRef<Record<number, HTMLDivElement | null>>({});
 
+  // Export clipboard confirmation state
+  const [copiedSpec, setCopiedSpec] = useState(false);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
+
   // 3. Knolling Callouts for this Vehicle
   const allPins: TargetCallout[] = useMemo(() => {
     return getHomologatedVehicleKnollingPins(carKey, "all");
@@ -215,6 +234,27 @@ export default function CarCadTerminalPage({ params }: PageProps) {
     return allPins;
   }, [allPins, filterIsolatedOnly, activeTier]);
 
+  const exportMeta = useMemo(() => ({ ...carInfo, slug: carKey }), [carInfo, carKey]);
+
+  const handleCopySpec = useCallback(async () => {
+    const markdown = formatDossierMarkdown(exportMeta, displayedPins);
+    try {
+      await navigator.clipboard.writeText(markdown);
+    } catch {
+      const textarea = document.createElement("textarea");
+      textarea.value = markdown;
+      textarea.style.position = "fixed";
+      textarea.style.opacity = "0";
+      document.body.appendChild(textarea);
+      textarea.select();
+      document.execCommand("copy");
+      document.body.removeChild(textarea);
+    }
+    setCopiedSpec(true);
+    if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = setTimeout(() => setCopiedSpec(false), 2000);
+  }, [exportMeta, displayedPins]);
+
   // Active callout (defaults to first pin)
   const activeCallout = useMemo(() => {
     if (selectedCalloutId) {
@@ -223,11 +263,6 @@ export default function CarCadTerminalPage({ params }: PageProps) {
     }
     return allPins[0] || null;
   }, [allPins, selectedCalloutId]);
-
-  // Resilient backend integration check (non-blocking)
-  useEffect(() => {
-    automotiveApi.getCars().catch(() => {});
-  }, []);
 
   // Handler: Canvas pin clicked -> Scrolls to and highlights matching ledger card
   const handlePinSelect = useCallback((pinId: number) => {
@@ -491,29 +526,84 @@ export default function CarCadTerminalPage({ params }: PageProps) {
         </section>
 
         {/* 3. DE-CLUTTERED, BEGINNER-FRIENDLY PARTS LEDGER */}
-        <section className="rounded-2xl border border-white/10 bg-[#0D121D]/95 overflow-hidden shadow-2xl font-mono">
+        <section className="print-surface rounded-2xl border border-white/10 bg-[#0D121D]/95 overflow-hidden shadow-2xl font-mono">
           {/* Ledger Header */}
-          <div className="px-5 py-4 border-b border-[#1A2233] flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[#0E131E]">
-            <div className="flex items-center gap-3">
-              <div className="w-8 h-8 rounded-lg bg-[#D2FF00] flex items-center justify-center text-black font-black text-xs shadow-[0_0_12px_rgba(210,255,0,0.3)]">
-                MQ
-              </div>
-              <div>
-                <h2 className="text-sm font-black uppercase tracking-wider text-white flex items-center gap-2">
-                  <span>EXPLODED PARTS CATALOG</span>
-                  <span className="text-[#3A475C]">{"//"}</span>
-                  <span className="text-[#D2FF00]">{carInfo.name}</span>
-                </h2>
-                <div className="text-[11px] text-[#637085] flex items-center gap-2 pt-0.5">
-                  <span>Interactive Knolling & Exploded Parts Catalog</span>
-                  <span>•</span>
-                  <span>ISO 7200 Certification</span>
+          <div className="px-5 py-4 border-b border-[#1A2233] flex flex-col gap-3 bg-[#0E131E] print-surface">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="print-hide w-8 h-8 rounded-lg bg-[#D2FF00] flex items-center justify-center text-black font-black text-xs shadow-[0_0_12px_rgba(210,255,0,0.3)] shrink-0">
+                  MQ
                 </div>
+                <div>
+                  <h2 className="text-sm font-black uppercase tracking-wider text-white flex flex-wrap items-center gap-2">
+                    <span>EXPLODED PARTS CATALOG</span>
+                    <span className="text-[#3A475C]">{"//"}</span>
+                    <span className="text-[#D2FF00]">{carInfo.name}</span>
+                  </h2>
+                  <div className="text-[11px] text-[#637085] flex items-center gap-2 pt-0.5">
+                    <span>Interactive Knolling & Exploded Parts Catalog</span>
+                    <span>•</span>
+                    <span>ISO 7200 Certification</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Compact MONOCOQUE BOM / Dossier Export Bar */}
+              <div className="print-hide flex flex-wrap items-center gap-1.5 font-mono text-[11px] tabular-nums">
+                <button
+                  type="button"
+                  onClick={() => exportBomCsv(exportMeta, displayedPins)}
+                  className="px-2.5 py-1.5 rounded-lg bg-[#0D111A]/95 border border-white/10 hover:border-[#D2FF00] text-[#CBD5E1] hover:text-[#D2FF00] transition-colors flex items-center gap-1.5 cursor-pointer"
+                  title="Download Bill of Materials as RFC 4180 CSV"
+                >
+                  <Download className="w-3 h-3" />
+                  <span>CSV</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => exportDossierJson(exportMeta, displayedPins)}
+                  className="px-2.5 py-1.5 rounded-lg bg-[#0D111A]/95 border border-white/10 hover:border-[#D2FF00] text-[#CBD5E1] hover:text-[#D2FF00] transition-colors flex items-center gap-1.5 cursor-pointer"
+                  title="Download Engineering Dossier as JSON"
+                >
+                  <FileJson className="w-3 h-3" />
+                  <span>JSON</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCopySpec}
+                  className={`px-2.5 py-1.5 rounded-lg bg-[#0D111A]/95 border transition-colors flex items-center gap-1.5 cursor-pointer min-w-[96px] justify-center ${
+                    copiedSpec
+                      ? "border-[#D2FF00] text-[#D2FF00]"
+                      : "border-white/10 hover:border-[#D2FF00] text-[#CBD5E1] hover:text-[#D2FF00]"
+                  }`}
+                  title="Copy Markdown Engineering Spec to Clipboard"
+                >
+                  {copiedSpec ? (
+                    <>
+                      <Check className="w-3 h-3" />
+                      <span>COPIED ✓</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3 h-3" />
+                      <span>COPY SPEC</span>
+                    </>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="px-2.5 py-1.5 rounded-lg bg-[#0D111A]/95 border border-white/10 hover:border-[#D2FF00] text-[#CBD5E1] hover:text-[#D2FF00] transition-colors flex items-center gap-1.5 cursor-pointer"
+                  title="Print Clean Engineering Dossier"
+                >
+                  <Printer className="w-3 h-3" />
+                  <span>PRINT</span>
+                </button>
               </div>
             </div>
 
             {/* Active Tier Filter Status */}
-            <div className="flex flex-wrap items-center gap-2 text-xs">
+            <div className="print-hide flex flex-wrap items-center gap-2 text-xs pt-2 border-t border-white/5 tabular-nums">
               <span className="text-[#717E94] text-[11px]">ACTIVE ISOLATION:</span>
               <span className="px-2.5 py-1 rounded-lg bg-[#D2FF00]/10 text-[#D2FF00] border border-[#D2FF00]/30 font-bold uppercase text-[11px]">
                 {activeTier === "all"
@@ -570,7 +660,7 @@ export default function CarCadTerminalPage({ params }: PageProps) {
                     setActivePartId(null);
                     setHoveredCalloutId(null);
                   }}
-                  className={`rounded-xl border transition-all duration-200 cursor-pointer p-4 flex flex-col justify-between space-y-3 ${
+                  className={`print-card rounded-xl border transition-all duration-200 cursor-pointer p-4 flex flex-col justify-between space-y-3 ${
                     !isTierMatch ? "opacity-35 hover:opacity-80" : "opacity-100"
                   } ${
                     isSelected

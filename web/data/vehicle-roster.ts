@@ -19,6 +19,8 @@ export interface VehicleRosterItem {
   image: string;
   knollingImageUrl: string;
   explodedImage?: string;
+  heroImageFilter?: string;
+  backdropDim?: boolean;
   accentColor: string;
   accentBorder: string;
   accentText: string;
@@ -186,6 +188,8 @@ export const VEHICLE_ROSTER: VehicleRosterItem[] = [
     image: "/assets/skyline-r34-hero.jpg",
     knollingImageUrl: "/assets/skyline-r34-knolling-teardown.jpg",
     explodedImage: "/assets/skyline-r34-knolling-teardown.jpg",
+    heroImageFilter: "brightness-90 contrast-115",
+    backdropDim: true,
     accentColor: "rgba(59, 130, 246, 0.15)",
     accentBorder: "border-blue-500/60",
     accentText: "text-blue-400",

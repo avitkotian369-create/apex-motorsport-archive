@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { TargetCallout, AssemblyTier } from "@/lib/pins-data";
 import { CarDetail } from "@/lib/api";
+import { parseLengthMm } from "@/lib/export-dossier";
 
 export interface BenchmarkCarMeta {
   name: string;
@@ -164,18 +165,89 @@ export function BlueprintCanvas({
     else setInternalSelectedId(id);
   };
 
-  // Draggable Datum Caliper handles
+  // Draggable Datum Caliper handles (coordinates are % of the rendered image box)
   const [datumPoints, setDatumPoints] = useState<{ p1: { x: number; y: number }; p2: { x: number; y: number } }>({
-    p1: { x: 25, y: 75 },
-    p2: { x: 75, y: 75 }
+    p1: { x: 22, y: 72 },
+    p2: { x: 78, y: 72 }
   });
   const [draggingDatum, setDraggingDatum] = useState<"p1" | "p2" | null>(null);
   const [cursorCoords, setCursorCoords] = useState<{ x: number; y: number } | null>(null);
 
-  // Pan dragging state
+  // Pan dragging & viewport focus state
   const [isPanning, setIsPanning] = useState(false);
+  const [isViewportFocused, setIsViewportFocused] = useState(false);
+  const isViewportFocusedRef = useRef(false);
+  const activePanPointerIdRef = useRef<number | null>(null);
   const panStartRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
-  const canvasRef = useRef<HTMLDivElement>(null);
+  const viewportRef = useRef<HTMLDivElement>(null);
+  const imageFrameRef = useRef<HTMLDivElement>(null);
+  const renderedImageRef = useRef<HTMLDivElement>(null);
+
+  // rAF throttling refs for pointer move
+  const rafIdRef = useRef<number | null>(null);
+  const pendingPointerRef = useRef<{
+    clientX: number;
+    clientY: number;
+    mode: "hover" | "pan" | "datum";
+    datumKey?: "p1" | "p2";
+  } | null>(null);
+
+  // Rendered image dimensions (object-contain calibration)
+  const [frameSize, setFrameSize] = useState<{ width: number; height: number }>({ width: 0, height: 0 });
+  const [imageNaturalSize, setImageNaturalSize] = useState<{ width: number; height: number }>({
+    width: 16,
+    height: 9
+  });
+
+  useEffect(() => {
+    isViewportFocusedRef.current = isViewportFocused;
+  }, [isViewportFocused]);
+
+  useEffect(() => {
+    const el = imageFrameRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+
+    const updateSize = () => {
+      const rect = el.getBoundingClientRect();
+      setFrameSize({ width: rect.width, height: rect.height });
+    };
+    updateSize();
+
+    const observer = new ResizeObserver((entries) => {
+      const entry = entries[0];
+      if (!entry) return;
+      setFrameSize({ width: entry.contentRect.width, height: entry.contentRect.height });
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (rafIdRef.current !== null) {
+        cancelAnimationFrame(rafIdRef.current);
+      }
+    };
+  }, []);
+
+  // Non-passive wheel zoom: only intercepts Ctrl/Meta+scroll or when viewport is actively focused
+  useEffect(() => {
+    const el = viewportRef.current;
+    if (!el) return;
+
+    const handleWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey && !isViewportFocusedRef.current) return;
+      e.preventDefault();
+      const delta = e.deltaY < 0 ? 0.15 : -0.15;
+      setZoom((prev) => {
+        const next = Math.min(3.0, Math.max(0.6, Number((prev + delta).toFixed(2))));
+        return next;
+      });
+    };
+
+    el.addEventListener("wheel", handleWheel, { passive: false });
+    return () => el.removeEventListener("wheel", handleWheel);
+  }, [setZoom]);
 
   // Vehicle Knolling teardown photo selection
   const primaryKnollingImage = useMemo(() => {
@@ -251,49 +323,141 @@ export function BlueprintCanvas({
 
   const activeDisplaySrc = showAssembledChassis ? currentHeroSrc : currentKnollingSrc;
 
-  // Tracking mouse movement for caliper and pan
-  const handleMouseMove = useCallback((e: React.MouseEvent<HTMLDivElement>) => {
-    if (!canvasRef.current) return;
-    const rect = canvasRef.current.getBoundingClientRect();
-    const x = Math.max(0, Math.min(100, ((e.clientX - rect.left) / rect.width) * 100));
-    const y = Math.max(0, Math.min(100, ((e.clientY - rect.top) / rect.height) * 100));
-    const cur = { x: parseFloat(x.toFixed(1)), y: parseFloat(y.toFixed(1)) };
-    setCursorCoords(cur);
+  // Compute exact rendered image content rect inside object-contain box
+  const renderedRect = useMemo(() => {
+    const fw = frameSize.width;
+    const fh = frameSize.height;
+    if (fw <= 0 || fh <= 0) {
+      return { width: 1000, height: 562.5, left: 0, top: 0 };
+    }
+    const frameAspect = fw / fh;
+    const imgAspect =
+      imageNaturalSize.width > 0 && imageNaturalSize.height > 0
+        ? imageNaturalSize.width / imageNaturalSize.height
+        : 16 / 9;
 
-    if (draggingDatum) {
-      setDatumPoints((prev) => ({
-        ...prev,
-        [draggingDatum]: cur
-      }));
-      return;
+    if (imgAspect > frameAspect) {
+      const width = fw;
+      const height = fw / imgAspect;
+      return { width, height, left: 0, top: (fh - height) / 2 };
+    }
+    const height = fh;
+    const width = fh * imgAspect;
+    return { width, height, left: (fw - width) / 2, top: 0 };
+  }, [frameSize, imageNaturalSize]);
+
+  // Flush rAF-throttled pointer updates
+  const flushPointerUpdate = useCallback(() => {
+    rafIdRef.current = null;
+    const pending = pendingPointerRef.current;
+    if (!pending) return;
+    pendingPointerRef.current = null;
+
+    if (renderedImageRef.current) {
+      const rect = renderedImageRef.current.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        const x = Math.max(0, Math.min(100, ((pending.clientX - rect.left) / rect.width) * 100));
+        const y = Math.max(0, Math.min(100, ((pending.clientY - rect.top) / rect.height) * 100));
+        const cur = { x: Number(x.toFixed(1)), y: Number(y.toFixed(1)) };
+        setCursorCoords(cur);
+
+        if (pending.mode === "datum" && pending.datumKey) {
+          const key = pending.datumKey;
+          setDatumPoints((prev) => ({
+            ...prev,
+            [key]: cur
+          }));
+          return;
+        }
+      }
     }
 
-    if (isPanning) {
-      const dx = e.clientX - panStartRef.current.x;
-      const dy = e.clientY - panStartRef.current.y;
-      panStartRef.current = { x: e.clientX, y: e.clientY };
+    if (pending.mode === "pan") {
+      const dx = pending.clientX - panStartRef.current.x;
+      const dy = pending.clientY - panStartRef.current.y;
+      panStartRef.current = { x: pending.clientX, y: pending.clientY };
       setPan((prev: { x: number; y: number }) => ({
         x: prev.x + dx,
         y: prev.y + dy
       }));
     }
-  }, [draggingDatum, isPanning, setPan]);
+  }, [setPan]);
 
-  const handleMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (e.button === 0 && !draggingDatum) {
-      setIsPanning(true);
-      panStartRef.current = { x: e.clientX, y: e.clientY };
-    }
+  const schedulePointerUpdate = useCallback(
+    (clientX: number, clientY: number, mode: "hover" | "pan" | "datum", datumKey?: "p1" | "p2") => {
+      pendingPointerRef.current = { clientX, clientY, mode, datumKey };
+      if (rafIdRef.current === null) {
+        rafIdRef.current = requestAnimationFrame(flushPointerUpdate);
+      }
+    },
+    [flushPointerUpdate]
+  );
+
+  // Viewport Pointer Events (pan + cursor readout)
+  const handleViewportPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0 && e.pointerType === "mouse") return;
+    if (draggingDatum) return;
+    setIsViewportFocused(true);
+    setIsPanning(true);
+    activePanPointerIdRef.current = e.pointerId;
+    panStartRef.current = { x: e.clientX, y: e.clientY };
+    e.currentTarget.setPointerCapture(e.pointerId);
   };
 
-  const handleMouseUp = () => {
+  const handleViewportPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (draggingDatum) {
+      schedulePointerUpdate(e.clientX, e.clientY, "datum", draggingDatum);
+      return;
+    }
+    if (isPanning && activePanPointerIdRef.current === e.pointerId) {
+      schedulePointerUpdate(e.clientX, e.clientY, "pan");
+      return;
+    }
+    schedulePointerUpdate(e.clientX, e.clientY, "hover");
+  };
+
+  const handleViewportPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (activePanPointerIdRef.current === e.pointerId) {
+      try {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      } catch {
+        // Ignore if capture was already released
+      }
+      activePanPointerIdRef.current = null;
+    }
     setIsPanning(false);
     if (draggingDatum) setDraggingDatum(null);
   };
 
-  const handleMouseLeave = () => {
-    setCursorCoords(null);
+  const handleViewportPointerLeave = () => {
+    if (!isPanning && !draggingDatum) {
+      setCursorCoords(null);
+      setIsViewportFocused(false);
+    }
+  };
+
+  // Datum Handle Pointer Events (mouse, trackpad, touch)
+  const handleDatumPointerDown = (key: "p1" | "p2") => (e: React.PointerEvent<HTMLDivElement>) => {
+    e.stopPropagation();
+    e.preventDefault();
+    setDraggingDatum(key);
     setIsPanning(false);
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+
+  const handleDatumPointerMove = (key: "p1" | "p2") => (e: React.PointerEvent<HTMLDivElement>) => {
+    if (draggingDatum !== key) return;
+    e.stopPropagation();
+    schedulePointerUpdate(e.clientX, e.clientY, "datum", key);
+  };
+
+  const handleDatumPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.stopPropagation();
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      // Ignore if capture was already released
+    }
     setDraggingDatum(null);
   };
 
@@ -302,20 +466,33 @@ export function BlueprintCanvas({
     setPan({ x: 0, y: 0 });
   };
 
-  // Caliper distance calculation in millimeters (scaled to vehicle dimensions)
-  const caliperDistanceMm = useMemo(() => {
-    const dx = Math.abs(datumPoints.p2.x - datumPoints.p1.x);
-    const dy = Math.abs(datumPoints.p2.y - datumPoints.p1.y);
-    const hypotPercent = Math.hypot(dx, dy);
-    const baseLengthMm = 4500;
-    const dist = (hypotPercent / 100) * baseLengthMm;
-    return dist.toFixed(1);
-  }, [datumPoints]);
+  // Active vehicle overall length calibration
+  const parsedOverallLength = useMemo(
+    () => parseLengthMm(carInfo?.dimensions?.overallLength),
+    [carInfo?.dimensions?.overallLength]
+  );
+
+  // Caliper readout calibrated against actual rendered image bounding box
+  const caliperReadout = useMemo(() => {
+    const dxPx = ((datumPoints.p2.x - datumPoints.p1.x) / 100) * renderedRect.width;
+    const dyPx = ((datumPoints.p2.y - datumPoints.p1.y) / 100) * renderedRect.height;
+    const hypotPx = Math.hypot(dxPx, dyPx);
+    const ratioOfWidth = renderedRect.width > 0 ? hypotPx / renderedRect.width : 0;
+
+    if (showAssembledChassis) {
+      const mm = (ratioOfWidth * parsedOverallLength.mm).toFixed(1);
+      const estTag = parsedOverallLength.isEstimated ? " [EST]" : "";
+      return `CALIPER SPAN: ${mm} MM (±0.05 MM REF)${estTag}`;
+    }
+
+    const pct = (ratioOfWidth * 100).toFixed(1);
+    return `CALIPER SPAN: ${pct}% LAYOUT REF`;
+  }, [datumPoints, renderedRect, showAssembledChassis, parsedOverallLength]);
 
   return (
     <div className="relative w-full rounded-2xl border border-[#1E2536] bg-[#090B10] overflow-hidden shadow-2xl flex flex-col select-none">
       {/* 1. TOP TOOLBAR: LAYER ISOLATION PILLS & CAD UTILITIES */}
-      <div className="px-4 sm:px-6 py-3 border-b border-[#1E2536] bg-[#0A0D15]/95 backdrop-blur-xl flex flex-wrap items-center justify-between gap-3 font-mono z-30">
+      <div className="print-hide px-4 sm:px-6 py-3 border-b border-[#1E2536] bg-[#0A0D15]/95 flex flex-wrap items-center justify-between gap-3 font-mono z-30">
         {/* Layer Isolation Pills */}
         <div className="flex items-center gap-1.5 p-1 rounded-xl bg-[#0E131E] border border-[#1E2536] overflow-x-auto scrollbar-none max-w-full">
           {LAYER_PILLS.map((pill) => {
@@ -374,7 +551,7 @@ export function BlueprintCanvas({
             >
               <ZoomIn className="w-3.5 h-3.5" />
             </button>
-            <span className="px-1 text-[10px] text-[#A6B2C4] font-bold min-w-[38px] text-center">
+            <span className="px-1 text-[10px] text-[#A6B2C4] font-bold min-w-[42px] text-center tabular-nums font-mono">
               {Math.round(zoom * 100)}%
             </span>
             <button
@@ -397,11 +574,24 @@ export function BlueprintCanvas({
 
       {/* 2. EXPLODED ISOMETRIC KNOLLING VIEWPORT */}
       <div
-        className="relative w-full aspect-video min-h-[500px] max-h-[740px] overflow-hidden bg-[#07090E] flex items-center justify-center cursor-grab active:cursor-grabbing"
-        onMouseDown={handleMouseDown}
-        onMouseMove={handleMouseMove}
-        onMouseUp={handleMouseUp}
-        onMouseLeave={handleMouseLeave}
+        ref={viewportRef}
+        tabIndex={0}
+        onFocus={() => setIsViewportFocused(true)}
+        onBlur={() => setIsViewportFocused(false)}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") {
+            setIsViewportFocused(false);
+            e.currentTarget.blur();
+          }
+        }}
+        className={`relative w-full aspect-video min-h-[380px] sm:min-h-[500px] max-h-[740px] overflow-hidden bg-[#07090E] flex items-center justify-center cursor-grab active:cursor-grabbing focus:outline-none focus-visible:ring-1 focus-visible:ring-[#D2FF00]/60 ${
+          isCaliperOn || zoom > 1 || draggingDatum || isPanning ? "touch-none" : "touch-pan-y"
+        }`}
+        onPointerDown={handleViewportPointerDown}
+        onPointerMove={handleViewportPointerMove}
+        onPointerUp={handleViewportPointerUp}
+        onPointerCancel={handleViewportPointerUp}
+        onPointerLeave={handleViewportPointerLeave}
       >
         {/* Subtle CAD 40px Measurement Grid */}
         {isGridOn && (
@@ -441,31 +631,31 @@ export function BlueprintCanvas({
         </div>
 
         {/* Floating Preview Pill in Top-Right Corner */}
-        <div className="absolute top-4 right-4 z-30 flex items-center gap-2">
+        <div className="print-hide absolute top-4 right-4 z-30 flex items-center gap-2">
           <button
             onClick={() => setShowAssembledChassis((prev) => !prev)}
-            className={`px-3.5 py-1.5 rounded-xl text-xs font-mono font-bold flex items-center gap-2 backdrop-blur-xl border shadow-2xl transition-all cursor-pointer ${
+            className={`px-3.5 py-1.5 rounded-xl text-xs font-mono font-bold flex items-center gap-2 border shadow-2xl transition-all cursor-pointer ${
               showAssembledChassis
                 ? "bg-[#D2FF00] text-black border-[#D2FF00] shadow-[0_0_20px_rgba(210,255,0,0.45)] scale-105"
-                : "bg-[#090C12]/90 hover:bg-[#121824] text-white hover:text-[#D2FF00] border-[#1E2536] hover:border-[#D2FF00]"
+                : "bg-[#0D111A]/95 hover:bg-[#121824] text-white hover:text-[#D2FF00] border-[#1E2536] hover:border-[#D2FF00]"
             }`}
             title="Toggle between assembled chassis and knolling teardown"
           >
-            <span>{showAssembledChassis ? "⚙️ VIEW KNOLLING TEARDOWN" : "🚗 VIEW ASSEMBLED CHASSIS"}</span>
+            <span>{showAssembledChassis ? "VIEW KNOLLING TEARDOWN" : "VIEW ASSEMBLED CHASSIS"}</span>
           </button>
         </div>
 
         {/* Floating Zoom & Reset Overlay Buttons (Bottom Right of Viewport) */}
-        <div className="absolute bottom-4 right-4 z-30 flex items-center gap-1.5 bg-[#0B0E17]/90 backdrop-blur-xl border border-[#1E2536] p-1.5 rounded-xl shadow-2xl">
+        <div className="print-hide absolute bottom-4 right-4 z-30 flex items-center gap-1.5 bg-[#0D111A]/95 border border-[#1E2536] p-1.5 rounded-xl shadow-2xl">
           <button
-            onClick={() => setZoom((z) => Math.min(z + 0.25, 3.0))}
+            onClick={() => setZoom((z) => Math.min(Number((z + 0.25).toFixed(2)), 3.0))}
             className="p-1.5 rounded-lg bg-[#141B28] hover:bg-[#D2FF00] hover:text-black text-[#A6B2C4] font-mono text-xs font-bold transition-all cursor-pointer"
             title="Zoom In"
           >
             <ZoomIn className="w-4 h-4" />
           </button>
           <button
-            onClick={() => setZoom((z) => Math.max(z - 0.25, 0.6))}
+            onClick={() => setZoom((z) => Math.max(Number((z - 0.25).toFixed(2)), 0.6))}
             className="p-1.5 rounded-lg bg-[#141B28] hover:bg-[#D2FF00] hover:text-black text-[#A6B2C4] font-mono text-xs font-bold transition-all cursor-pointer"
             title="Zoom Out"
           >
@@ -480,67 +670,25 @@ export function BlueprintCanvas({
           </button>
         </div>
 
-        {/* Draggable Datum Caliper Vector Overlay */}
+        {/* Pinned Caliper Readout Badge (stays legible while zoomed/panned) */}
         {isCaliperOn && (
-          <div className="absolute inset-0 z-25 font-mono text-[10px] pointer-events-none">
-            <svg className="absolute inset-0 w-full h-full pointer-events-none">
-              <line
-                x1={`${datumPoints.p1.x}%`}
-                y1={`${datumPoints.p1.y}%`}
-                x2={`${datumPoints.p2.x}%`}
-                y2={`${datumPoints.p2.y}%`}
-                stroke="#FF8000"
-                strokeWidth="2"
-                strokeDasharray="4 4"
-                className="opacity-90"
-              />
-            </svg>
-
-            {/* Datum A Handle */}
-            <div
-              onMouseDown={(e) => {
-                e.stopPropagation();
-                setDraggingDatum("p1");
-              }}
-              style={{ left: `${datumPoints.p1.x}%`, top: `${datumPoints.p1.y}%` }}
-              className="absolute -translate-x-1/2 -translate-y-1/2 cursor-grab active:cursor-grabbing p-1 z-40 pointer-events-auto"
-            >
-              <div className="w-6 h-6 rounded-full bg-[#D2FF00] text-black flex items-center justify-center shadow-[0_0_15px_#D2FF00] border-2 border-white font-bold text-[9px]">
-                <Move className="w-3.5 h-3.5" />
-              </div>
-            </div>
-
-            {/* Datum B Handle */}
-            <div
-              onMouseDown={(e) => {
-                e.stopPropagation();
-                setDraggingDatum("p2");
-              }}
-              style={{ left: `${datumPoints.p2.x}%`, top: `${datumPoints.p2.y}%` }}
-              className="absolute -translate-x-1/2 -translate-y-1/2 cursor-grab active:cursor-grabbing p-1 z-40 pointer-events-auto"
-            >
-              <div className="w-6 h-6 rounded-full bg-[#FF8000] text-black flex items-center justify-center shadow-[0_0_15px_#FF8000] border-2 border-white font-bold text-[9px]">
-                <Move className="w-3.5 h-3.5" />
-              </div>
-            </div>
-
-            {/* Caliper Readout Badge */}
-            <div className="absolute top-4 left-1/2 -translate-x-1/2 px-3 py-1 rounded-full bg-black/95 border border-[#FF8000] text-[#FF8000] font-bold text-xs shadow-2xl flex items-center gap-2">
-              <Compass className="w-3.5 h-3.5" />
-              <span>CALIPER SPAN: {caliperDistanceMm} MM (±0.05 MM)</span>
-            </div>
+          <div className="print-hide absolute top-4 left-1/2 -translate-x-1/2 z-30 px-3 py-1 rounded-full bg-black/95 border border-[#FF8000] text-[#FF8000] font-mono font-bold text-[11px] sm:text-xs shadow-2xl flex items-center gap-2 pointer-events-none whitespace-nowrap tabular-nums">
+            <Compass className="w-3.5 h-3.5 shrink-0" />
+            <span>{caliperReadout}</span>
           </div>
         )}
 
         {/* 3. TRANSFORM CONTAINER: ZOOM & PAN WITH ISOMETRIC TEARDOWN PHOTO */}
         <div
-          ref={canvasRef}
-          className="relative w-full h-full flex items-center justify-center transition-transform duration-100 ease-out z-10"
+          className="relative w-full h-full flex items-center justify-center transition-transform duration-75 ease-out z-10"
           style={{
             transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
           }}
         >
-          <div className="relative w-full max-w-5xl aspect-video max-h-full flex items-center justify-center">
+          <div
+            ref={imageFrameRef}
+            className="relative w-full max-w-5xl aspect-video max-h-full flex items-center justify-center"
+          >
             {/* Exploded Teardown Photography / Assembled Hero Photo */}
             <Image
               src={activeDisplaySrc}
@@ -553,8 +701,85 @@ export function BlueprintCanvas({
               priority
               sizes="(max-width: 1400px) 100vw, 1200px"
               onError={handleImageError}
+              onLoad={(e) => {
+                const img = e.currentTarget;
+                if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+                  setImageNaturalSize({ width: img.naturalWidth, height: img.naturalHeight });
+                }
+              }}
               className="object-contain filter drop-shadow-[0_20px_40px_rgba(0,0,0,0.95)] pointer-events-none transition-all duration-300"
             />
+
+            {/* Rendered Image Bounding Box for Caliper Overlay (preserves aspect ratio & tracks zoom/pan) */}
+            <div
+              ref={renderedImageRef}
+              className="absolute pointer-events-none z-25"
+              style={{
+                left: `${renderedRect.left}px`,
+                top: `${renderedRect.top}px`,
+                width: `${renderedRect.width}px`,
+                height: `${renderedRect.height}px`,
+              }}
+            >
+              {isCaliperOn && (
+                <>
+                  <svg className="absolute inset-0 w-full h-full pointer-events-none overflow-visible">
+                    <line
+                      x1={`${datumPoints.p1.x}%`}
+                      y1={`${datumPoints.p1.y}%`}
+                      x2={`${datumPoints.p2.x}%`}
+                      y2={`${datumPoints.p2.y}%`}
+                      stroke="#FF8000"
+                      strokeWidth={2 / zoom}
+                      strokeDasharray={`${4 / zoom} ${4 / zoom}`}
+                      className="opacity-95"
+                    />
+                  </svg>
+
+                  {/* Datum A Handle (min 32x32 touch hit area) */}
+                  <div
+                    role="slider"
+                    aria-label="Caliper datum point A"
+                    aria-valuenow={Math.round(datumPoints.p1.x)}
+                    onPointerDown={handleDatumPointerDown("p1")}
+                    onPointerMove={handleDatumPointerMove("p1")}
+                    onPointerUp={handleDatumPointerUp}
+                    onPointerCancel={handleDatumPointerUp}
+                    style={{
+                      left: `${datumPoints.p1.x}%`,
+                      top: `${datumPoints.p1.y}%`,
+                      transform: `translate(-50%, -50%) scale(${1 / zoom})`,
+                    }}
+                    className="absolute min-w-[32px] min-h-[32px] flex items-center justify-center cursor-grab active:cursor-grabbing z-40 pointer-events-auto touch-none"
+                  >
+                    <div className="w-6 h-6 rounded-full bg-[#D2FF00] text-black flex items-center justify-center shadow-[0_0_15px_#D2FF00] border-2 border-white font-bold text-[9px]">
+                      <Move className="w-3.5 h-3.5" />
+                    </div>
+                  </div>
+
+                  {/* Datum B Handle (min 32x32 touch hit area) */}
+                  <div
+                    role="slider"
+                    aria-label="Caliper datum point B"
+                    aria-valuenow={Math.round(datumPoints.p2.x)}
+                    onPointerDown={handleDatumPointerDown("p2")}
+                    onPointerMove={handleDatumPointerMove("p2")}
+                    onPointerUp={handleDatumPointerUp}
+                    onPointerCancel={handleDatumPointerUp}
+                    style={{
+                      left: `${datumPoints.p2.x}%`,
+                      top: `${datumPoints.p2.y}%`,
+                      transform: `translate(-50%, -50%) scale(${1 / zoom})`,
+                    }}
+                    className="absolute min-w-[32px] min-h-[32px] flex items-center justify-center cursor-grab active:cursor-grabbing z-40 pointer-events-auto touch-none"
+                  >
+                    <div className="w-6 h-6 rounded-full bg-[#FF8000] text-black flex items-center justify-center shadow-[0_0_15px_#FF8000] border-2 border-white font-bold text-[9px]">
+                      <Move className="w-3.5 h-3.5" />
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
 
             {/* 4. CLEAN 24PX CIRCULAR NUMBERED BADGES (ZERO TEXT ON CANVAS - HIDDEN IN ASSEMBLED VIEW) */}
             {!showAssembledChassis &&
@@ -657,11 +882,11 @@ export function BlueprintCanvas({
           <span className="text-[#3A475C]">•</span>
           <span>{showAssembledChassis ? "STUDIO HIGH-RES PHOTOGRAPHY" : "ISO 7200 KNOLLING CAD SPECIFICATION"}</span>
         </div>
-        <div className="flex items-center gap-4 text-[10px]">
-          <span>DATUM: <span className="text-cyan-400 font-bold">{cursorCoords ? `${cursorCoords.x}%, ${cursorCoords.y}%` : "CALIBRATED"}</span></span>
+        <div className="flex flex-wrap items-center gap-4 text-[10px] tabular-nums font-mono">
+          <span>DATUM: <span className="text-cyan-400 font-bold inline-block min-w-[78px]">{cursorCoords ? `${cursorCoords.x.toFixed(1)}%, ${cursorCoords.y.toFixed(1)}%` : "CALIBRATED"}</span></span>
           <span>STAGE: <span className="text-[#D2FF00] font-bold uppercase">{showAssembledChassis ? "SHOWROOM" : activeTier}</span></span>
-          <span>PINS INDEXED: <span className="text-white font-bold">{pins.length}</span></span>
-          <span>TOLERANCE: <span className="text-[#FF8000] font-bold">±0.05 MM</span></span>
+          <span>PINS: <span className="text-white font-bold">{pins.length}</span></span>
+          <span className="hidden lg:inline text-[#4B5B73]">CTRL+SCROLL TO ZOOM</span>
         </div>
       </div>
     </div>

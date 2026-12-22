@@ -414,10 +414,10 @@ export default function MotorsportHomePage() {
       {/* 7. GLOWING NEON WARNING TICKER (Directly above vehicle catalog transition) */}
       <div className="w-full bg-[#D2FF00] py-2.5 shadow-[0_0_30px_rgba(210,255,0,0.3)] overflow-hidden select-none relative z-20">
         <div className="animate-marquee-infinite whitespace-nowrap text-black font-black text-sm tracking-widest uppercase">
-          <span className="mx-4">CARBON MONOCOQUE DISSECTION /// 860 KG ACTIVE DRS DOWNFORCE /// EA888 TSI 4MOTION /// APEX MOTORSPORT CAD ARCHIVE /// 9,000 RPM FLAT-6 /// FIA HOMOLOGATED VEHICLES ///</span>
-          <span className="mx-4">CARBON MONOCOQUE DISSECTION /// 860 KG ACTIVE DRS DOWNFORCE /// EA888 TSI 4MOTION /// APEX MOTORSPORT CAD ARCHIVE /// 9,000 RPM FLAT-6 /// FIA HOMOLOGATED VEHICLES ///</span>
-          <span className="mx-4">CARBON MONOCOQUE DISSECTION /// 860 KG ACTIVE DRS DOWNFORCE /// EA888 TSI 4MOTION /// APEX MOTORSPORT CAD ARCHIVE /// 9,000 RPM FLAT-6 /// FIA HOMOLOGATED VEHICLES ///</span>
-          <span className="mx-4">CARBON MONOCOQUE DISSECTION /// 860 KG ACTIVE DRS DOWNFORCE /// EA888 TSI 4MOTION /// APEX MOTORSPORT CAD ARCHIVE /// 9,000 RPM FLAT-6 /// FIA HOMOLOGATED VEHICLES ///</span>
+          <span className="mx-4">CARBON MONOCOQUE DISSECTION /// 860 KG ACTIVE DRS DOWNFORCE /// EA888 TSI 4MOTION /// MONOCOQUE CAD ARCHIVE /// 9,000 RPM FLAT-6 /// FIA HOMOLOGATED VEHICLES ///</span>
+          <span className="mx-4">CARBON MONOCOQUE DISSECTION /// 860 KG ACTIVE DRS DOWNFORCE /// EA888 TSI 4MOTION /// MONOCOQUE CAD ARCHIVE /// 9,000 RPM FLAT-6 /// FIA HOMOLOGATED VEHICLES ///</span>
+          <span className="mx-4">CARBON MONOCOQUE DISSECTION /// 860 KG ACTIVE DRS DOWNFORCE /// EA888 TSI 4MOTION /// MONOCOQUE CAD ARCHIVE /// 9,000 RPM FLAT-6 /// FIA HOMOLOGATED VEHICLES ///</span>
+          <span className="mx-4">CARBON MONOCOQUE DISSECTION /// 860 KG ACTIVE DRS DOWNFORCE /// EA888 TSI 4MOTION /// MONOCOQUE CAD ARCHIVE /// 9,000 RPM FLAT-6 /// FIA HOMOLOGATED VEHICLES ///</span>
         </div>
       </div>
 
