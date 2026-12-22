@@ -2,77 +2,88 @@
 
 import React from "react";
 
-export function WindTunnelStream() {
+interface WindTunnelStreamProps {
+  paused?: boolean;
+}
+
+export function WindTunnelStream({ paused = false }: WindTunnelStreamProps) {
   return (
-    <div className="absolute inset-0 pointer-events-none overflow-hidden z-0 select-none">
+    <div
+      className={`absolute inset-0 pointer-events-none overflow-hidden z-0 select-none ${
+        paused ? "wind-stream-paused" : ""
+      }`}
+    >
       <svg
         viewBox="0 0 1920 1080"
         preserveAspectRatio="xMidYMid slice"
         className="w-full h-full object-cover"
         xmlns="http://www.w3.org/2000/svg"
+        aria-hidden="true"
       >
         <defs>
-          {/* Subtle aerodynamic streamline gradients */}
           <linearGradient id="streamGradLime" x1="0%" y1="0%" x2="100%" y2="0%">
-            <stop offset="0%" stopColor="#D2FF00" stopOpacity="0.05" />
-            <stop offset="35%" stopColor="#D2FF00" stopOpacity="0.9" />
-            <stop offset="70%" stopColor="#FFFFFF" stopOpacity="0.95" />
+            <stop offset="0%" stopColor="#D2FF00" stopOpacity="0.1" />
+            <stop offset="35%" stopColor="#D2FF00" stopOpacity="1" />
+            <stop offset="75%" stopColor="#D2FF00" stopOpacity="0.9" />
             <stop offset="100%" stopColor="#D2FF00" stopOpacity="0.1" />
           </linearGradient>
 
           <linearGradient id="streamGradCyan" x1="0%" y1="0%" x2="100%" y2="0%">
-            <stop offset="0%" stopColor="#00E5FF" stopOpacity="0.05" />
-            <stop offset="35%" stopColor="#00E5FF" stopOpacity="0.9" />
-            <stop offset="70%" stopColor="#FFFFFF" stopOpacity="0.95" />
+            <stop offset="0%" stopColor="#00E5FF" stopOpacity="0.1" />
+            <stop offset="35%" stopColor="#00E5FF" stopOpacity="1" />
+            <stop offset="75%" stopColor="#00E5FF" stopOpacity="0.9" />
             <stop offset="100%" stopColor="#00E5FF" stopOpacity="0.1" />
           </linearGradient>
-
-          {/* Aerodynamic Soft Glow Filter */}
-          <filter id="aeroGlow" x="-10%" y="-10%" width="120%" height="120%">
-            <feGaussianBlur stdDeviation="1.5" result="blur" />
-            <feMerge>
-              <feMergeNode in="blur" />
-              <feMergeNode in="SourceGraphic" />
-            </feMerge>
-          </filter>
         </defs>
 
-        {/* 4 FLOWING FINE BÉZIER STREAMLINES MOVING LEFT TO RIGHT */}
-        <g fill="none" strokeLinecap="round" filter="url(#aeroGlow)">
-          {/* Streamline 1: High Canopy Flow (Cyan, Opacity 20%) */}
+        {/* 6 Clean Horizontal Bézier Wind-Tunnel Streamlines (15-24% opacity, CSS stroke-dashoffset) */}
+        <g fill="none" strokeLinecap="round">
           <path
-            d="M -80 260 C 480 230, 960 210, 1380 200 C 1580 195, 1780 210, 2020 250"
+            d="M -120 180 C 440 165, 920 155, 1400 170 C 1660 178, 1840 192, 2040 198"
             stroke="url(#streamGradCyan)"
-            strokeWidth="1.3"
-            opacity="0.20"
+            strokeWidth="1.2"
+            opacity="0.16"
             className="animate-wind-stream-1"
           />
 
-          {/* Streamline 2: Active Rear Wing & Airfoil Suction (#D2FF00, Opacity 20%) */}
           <path
-            d="M -80 390 C 540 370, 1020 330, 1440 350 C 1660 360, 1820 310, 2020 340"
+            d="M -120 310 C 520 292, 1000 268, 1440 284 C 1680 292, 1850 278, 2040 286"
             stroke="url(#streamGradLime)"
-            strokeWidth="1.5"
-            opacity="0.20"
+            strokeWidth="1.4"
+            opacity="0.22"
             className="animate-wind-stream-2"
           />
 
-          {/* Streamline 3: Waistline Side-Scoop Vortex (Cyan, Opacity 20%) */}
           <path
-            d="M -80 540 C 480 530, 940 500, 1360 520 C 1620 535, 1820 560, 2020 550"
+            d="M -120 465 C 460 452, 940 434, 1380 448 C 1640 456, 1820 468, 2040 460"
             stroke="url(#streamGradCyan)"
-            strokeWidth="1.4"
-            opacity="0.20"
+            strokeWidth="1.25"
+            opacity="0.18"
             className="animate-wind-stream-3"
           />
 
-          {/* Streamline 4: Underbody Venturi Ground Effect (#D2FF00, Opacity 20%) */}
           <path
-            d="M -80 800 C 520 790, 960 790, 1380 780 C 1640 760, 1840 710, 2020 680"
+            d="M -120 620 C 500 612, 980 598, 1420 610 C 1660 616, 1840 604, 2040 596"
             stroke="url(#streamGradLime)"
-            strokeWidth="1.6"
-            opacity="0.20"
+            strokeWidth="1.5"
+            opacity="0.24"
             className="animate-wind-stream-4"
+          />
+
+          <path
+            d="M -120 770 C 520 760, 980 752, 1400 738 C 1650 729, 1840 706, 2040 694"
+            stroke="url(#streamGradCyan)"
+            strokeWidth="1.35"
+            opacity="0.20"
+            className="animate-wind-stream-5"
+          />
+
+          <path
+            d="M -120 910 C 480 902, 960 894, 1400 882 C 1660 874, 1840 864, 2040 854"
+            stroke="url(#streamGradLime)"
+            strokeWidth="1.2"
+            opacity="0.15"
+            className="animate-wind-stream-6"
           />
         </g>
       </svg>

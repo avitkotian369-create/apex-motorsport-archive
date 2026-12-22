@@ -1,9 +1,8 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { BookOpen } from "lucide-react";
 import { WindTunnelStream } from "./wind-tunnel-stream";
-import { HeroCadBackdrop } from "./hero-cad-backdrop";
 
 interface HeroProps {
   onExploreClick?: () => void;
@@ -12,83 +11,102 @@ interface HeroProps {
 }
 
 export function Hero({ onExploreClick, onDispatchClick }: HeroProps) {
+  const sectionRef = useRef<HTMLElement>(null);
+  const [isVisible, setIsVisible] = useState(true);
+
+  useEffect(() => {
+    const el = sectionRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") return;
+
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        setIsVisible(entry.isIntersecting);
+      },
+      { threshold: 0.05 }
+    );
+
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
   return (
-    <section className="relative w-full overflow-hidden bg-[#06080E]">
-      {/* Layer 0: Overhead Stage Light (Ambient Radial Spotlight) */}
-      <div
-        className="absolute inset-0 pointer-events-none z-0"
-        style={{
-          background:
-            "radial-gradient(ellipse 90% 60% at 50% -15%, rgba(210,255,0,0.09) 0%, rgba(10,14,23,0.6) 50%, transparent 100%)"
-        }}
-      />
+    <section
+      ref={sectionRef}
+      className="relative w-full overflow-hidden bg-[#06080E]"
+    >
+      {/* Atmospheric Background Layers */}
+      <div className="absolute inset-0 pointer-events-none overflow-hidden z-0">
+        {/* Layer 0: Overhead Stage Light (Ambient Radial Spotlight) */}
+        <div
+          className="absolute inset-0"
+          style={{
+            background:
+              "radial-gradient(ellipse 85% 60% at 50% -18%, rgba(210,255,0,0.09) 0%, rgba(10,14,23,0.45) 48%, #06080E 100%)"
+          }}
+        />
 
-      {/* Layer 1: Technical Coordinate Grid (Crisp 48px grid with crosshairs at 64px intervals) */}
-      <div className="absolute inset-0 pointer-events-none z-0 opacity-[0.04]">
-        <svg className="w-full h-full" xmlns="http://www.w3.org/2000/svg">
-          <defs>
-            <pattern id="engGrid48" width="48" height="48" patternUnits="userSpaceOnUse">
-              <path d="M 48 0 L 0 0 0 48" fill="none" stroke="#FFFFFF" strokeWidth="1" />
-            </pattern>
-            <pattern id="crosshairGrid64" width="64" height="64" patternUnits="userSpaceOnUse">
-              <path d="M 32 28 L 32 36 M 28 32 L 36 32" fill="none" stroke="#D2FF00" strokeWidth="1" />
-            </pattern>
-          </defs>
-          <rect width="100%" height="100%" fill="url(#engGrid48)" />
-          <rect width="100%" height="100%" fill="url(#crosshairGrid64)" />
-        </svg>
-      </div>
+        {/* Layer 1: Fine 48px CAD Coordinate Grid with aligned + intersection ticks */}
+        <div className="absolute inset-0 opacity-[0.045]">
+          <svg className="w-full h-full" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+            <defs>
+              <pattern id="monocoqueCadGrid48" width="48" height="48" patternUnits="userSpaceOnUse">
+                <path d="M 48 0 L 0 0 0 48" fill="none" stroke="#FFFFFF" strokeWidth="1" />
+                <path d="M 0 -4 L 0 4 M -4 0 L 4 0" fill="none" stroke="#D2FF00" strokeWidth="1" />
+                <path d="M 48 -4 L 48 4 M 44 0 L 48 0" fill="none" stroke="#D2FF00" strokeWidth="1" />
+                <path d="M 0 44 L 0 48 M -4 48 L 4 48" fill="none" stroke="#D2FF00" strokeWidth="1" />
+                <path d="M 48 44 L 48 48 M 44 48 L 48 48" fill="none" stroke="#D2FF00" strokeWidth="1" />
+              </pattern>
+            </defs>
+            <rect width="100%" height="100%" fill="url(#monocoqueCadGrid48)" />
+          </svg>
+        </div>
 
-      {/* Layer 2: Ghosted CAD Chassis Cutaway (Orthographic Blueprint Wireframe) */}
-      <HeroCadBackdrop />
+        {/* Layer 2: Horizontal Bézier Wind-Tunnel Streamlines (GPU CSS stroke-dashoffset) */}
+        <WindTunnelStream paused={!isVisible} />
 
-      {/* Layer 3: Animated Wind-Tunnel Streamlines (4 Flowing Bézier Vectors) */}
-      <WindTunnelStream />
+        {/* Corner Telemetry Stamps */}
+        <div className="absolute top-4 sm:top-6 left-4 sm:left-8 font-mono text-[10px] sm:text-xs text-[#78859B]/75 tracking-widest uppercase flex items-center gap-2 select-none">
+          <span className="text-[#D2FF00]/60">┌</span>
+          <span className="w-1.5 h-1.5 rounded-full bg-[#D2FF00] animate-pulse shrink-0" />
+          <span>[ SYS_CAD // ISO-7200 ]</span>
+        </div>
 
-      {/* Corner Telemetry Stamps */}
-      {/* Top-Left Stamp */}
-      <div className="absolute top-4 sm:top-6 left-4 sm:left-8 z-10 font-mono text-[10px] sm:text-xs text-[#78859B]/70 tracking-widest uppercase flex items-center gap-2 select-none pointer-events-none">
-        <span className="text-[#D2FF00]/60">┌</span>
-        <span className="w-1.5 h-1.5 rounded-full bg-[#D2FF00] animate-pulse" />
-        <span>[ SYS_CAD // CALIBRATION ACTIVE ]</span>
-      </div>
-
-      {/* Top-Right Stamp */}
-      <div className="absolute top-4 sm:top-6 right-4 sm:right-8 z-10 font-mono text-[10px] sm:text-xs text-[#78859B]/70 tracking-widest uppercase flex items-center gap-2 select-none pointer-events-none">
-        <span>⌖ LAT: 48.8584 // VELOCITY: 285 KM/H // ISO-7200</span>
-        <span className="text-[#D2FF00]/60">┐</span>
+        <div className="absolute top-4 sm:top-6 right-4 sm:right-8 font-mono text-[10px] sm:text-xs text-[#78859B]/75 tracking-widest uppercase hidden sm:flex items-center gap-2 select-none tabular-nums">
+          <span>⌖ VELOCITY: 285 KM/H</span>
+          <span className="text-[#D2FF00]/60">┐</span>
+        </div>
       </div>
 
       {/* Editorial Hero Content Container */}
-      <div className="relative z-10 max-w-5xl mx-auto px-6 sm:px-12 pt-24 pb-20 flex flex-col items-start justify-center min-h-[70vh]">
-        {/* Top Badge: Modernized aerospace pill */}
-        <div className="inline-flex items-center gap-2.5 px-3.5 py-1.5 rounded-full bg-[#D2FF00]/10 border border-[#D2FF00]/25 text-[#D2FF00] font-mono text-[11px] tracking-wider uppercase mb-8 backdrop-blur-md shadow-[0_0_15px_rgba(210,255,0,0.15)]">
-          <span className="w-2 h-2 rounded-full bg-[#D2FF00] animate-pulse" />
-          <span>APEX ARCHIVE — AUTOMOTIVE ANATOMY & CAD TERMINAL</span>
+      <div className="relative z-10 max-w-6xl mx-auto px-5 sm:px-10 lg:px-12 pt-20 sm:pt-24 pb-14 sm:pb-18 lg:py-20 flex flex-col items-start justify-center min-h-[min(74vh,640px)]">
+        {/* Top Badge */}
+        <div className="inline-flex items-center gap-2.5 px-3.5 py-1.5 rounded-full bg-[#0D111A]/90 border border-[#D2FF00]/30 text-[#D2FF00] font-mono text-[10px] sm:text-[11px] tracking-wider uppercase mb-6 sm:mb-8 shadow-[0_0_15px_rgba(210,255,0,0.12)] max-w-full">
+          <span className="w-2 h-2 rounded-full bg-[#D2FF00] animate-pulse shrink-0" />
+          <span className="truncate">MONOCOQUE — AUTOMOTIVE ANATOMY &amp; CAD TERMINAL</span>
         </div>
 
-        {/* Headline: Staggered typography with clean contrast and depth */}
-        <h1 className="text-5xl sm:text-6xl md:text-7xl lg:text-8xl font-black tracking-[-0.04em] text-white leading-[0.92] mb-6">
+        {/* Headline: Unclipped hierarchy sized cleanly for mobile, 1366x768, and 1080p */}
+        <h1 className="text-4xl sm:text-6xl md:text-7xl lg:text-8xl font-black tracking-[-0.04em] text-white leading-[0.92] mb-5 sm:mb-6 break-words max-w-full">
           DECONSTRUCT<br />
           <span className="text-transparent bg-clip-text bg-gradient-to-r from-white via-slate-100 to-slate-400">
             MOTORSPORT
           </span><br />
-          <span className="text-[#D2FF00] drop-shadow-[0_0_35px_rgba(210,255,0,0.35)]">
+          <span className="text-[#D2FF00] drop-shadow-[0_0_32px_rgba(210,255,0,0.32)]">
             ARCHITECTURE.
           </span>
         </h1>
 
-        {/* Description Copy: Clean, razor-sharp engineering manifesto text */}
-        <p className="max-w-2xl text-slate-300/80 text-base sm:text-lg leading-relaxed font-sans font-normal mb-10">
+        {/* Concise Engineering Manifesto Subtext */}
+        <p className="max-w-2xl text-slate-300/80 text-sm sm:text-base lg:text-lg leading-relaxed font-sans font-normal mb-8 sm:mb-10">
           A dedicated motorsport engineering terminal engineered for track drivers, technical builders, and chassis purists to explore factory CAD schematics, mechanical teardowns, and aerodynamic physics with zero marketing clutter.
         </p>
 
         {/* Action Buttons */}
-        <div className="flex flex-wrap items-center gap-4 mb-8">
+        <div className="flex flex-wrap items-center gap-3 sm:gap-4 mb-8">
           {/* Primary CTA */}
           <button
             onClick={onExploreClick}
-            className="px-6 sm:px-8 py-3.5 rounded-xl bg-[#D2FF00] hover:bg-[#e2ff40] text-black font-black text-xs font-mono uppercase tracking-widest transition-all duration-200 shadow-[0_0_30px_rgba(210,255,0,0.4)] hover:shadow-[0_0_40px_rgba(210,255,0,0.6)] flex items-center gap-2.5 cursor-pointer hover:scale-105 active:scale-95"
+            className="px-5 sm:px-8 py-3.5 rounded-xl bg-[#D2FF00] hover:bg-[#e2ff40] text-black font-black text-xs font-mono uppercase tracking-widest transition-all duration-200 shadow-[0_0_28px_rgba(210,255,0,0.35)] hover:shadow-[0_0_38px_rgba(210,255,0,0.55)] flex items-center gap-2.5 cursor-pointer hover:scale-[1.03] active:scale-[0.98]"
           >
             <span>[ EXPLORE VEHICLE DECK → ]</span>
           </button>
@@ -96,25 +114,25 @@ export function Hero({ onExploreClick, onDispatchClick }: HeroProps) {
           {/* Secondary CTA */}
           <button
             onClick={onDispatchClick || onExploreClick}
-            className="px-6 sm:px-8 py-3.5 rounded-xl border border-white/10 hover:border-[#D2FF00]/40 bg-[#0B0E16] hover:bg-[#111722] text-[#C4CDD9] hover:text-white font-mono text-xs uppercase tracking-wider transition-all duration-150 flex items-center gap-2 cursor-pointer shadow-sm hover:shadow-[0_0_20px_rgba(210,255,0,0.15)]"
+            className="px-5 sm:px-8 py-3.5 rounded-xl border border-white/15 hover:border-[#D2FF00]/45 bg-[#0D111A]/95 hover:bg-[#111722] text-[#C4CDD9] hover:text-white font-mono text-xs uppercase tracking-wider transition-all duration-150 flex items-center gap-2 cursor-pointer shadow-sm hover:shadow-[0_0_20px_rgba(210,255,0,0.12)]"
           >
-            <BookOpen className="w-4 h-4 text-[#D2FF00]" />
-            <span>[ 📖 READ TECHNICAL DISPATCH ]</span>
+            <BookOpen className="w-4 h-4 text-[#D2FF00] shrink-0" />
+            <span>[ READ TECHNICAL DISPATCH ]</span>
           </button>
         </div>
 
-        {/* Proof Bar */}
-        <div className="flex flex-wrap items-center gap-6 pt-6 border-t border-white/10 text-xs font-mono text-slate-400 w-full">
+        {/* 3-Item Proof Bar */}
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-2.5 pt-5 border-t border-white/10 text-[11px] sm:text-xs font-mono text-slate-400 w-full">
           <div className="flex items-center gap-2">
-            <span className="w-1.5 h-1.5 rounded-full bg-[#D2FF00]" />
+            <span className="w-1.5 h-1.5 rounded-full bg-[#D2FF00] shrink-0" />
             <span>6 HOMOLOGATED CHASSIS</span>
           </div>
           <div className="flex items-center gap-2">
-            <span className="w-1.5 h-1.5 rounded-full bg-cyan-400" />
-            <span>100+ FACTORY CAD COMPONENTS</span>
+            <span className="w-1.5 h-1.5 rounded-full bg-[#00E5FF] shrink-0" />
+            <span>100+ OEM COMPONENTS</span>
           </div>
           <div className="flex items-center gap-2">
-            <span className="w-1.5 h-1.5 rounded-full bg-slate-500" />
+            <span className="w-1.5 h-1.5 rounded-full bg-slate-500 shrink-0" />
             <span>ISO 7200 CLASS-A SPEC</span>
           </div>
         </div>

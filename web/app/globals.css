@@ -270,3 +270,18 @@ body {
   will-change: stroke-dashoffset;
 }
 
+.wind-stream-paused path {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-wind-stream-1,
+  .animate-wind-stream-2,
+  .animate-wind-stream-3,
+  .animate-wind-stream-4,
+  .animate-wind-stream-5,
+  .animate-wind-stream-6 {
+    animation: none;
+  }
+}
+
