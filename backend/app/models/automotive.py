@@ -27,6 +27,7 @@ class Car(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True, index=True, autoincrement=True)
     brand_id: Mapped[int] = mapped_column(ForeignKey("brands.id", ondelete="CASCADE"), nullable=False, index=True)
+    slug: Mapped[Optional[str]] = mapped_column(String(120), unique=True, index=True, nullable=True)
     model: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
     trim: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
     year: Mapped[int] = mapped_column(Integer, nullable=False)

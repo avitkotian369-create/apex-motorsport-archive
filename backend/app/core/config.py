@@ -11,7 +11,9 @@ class Settings(BaseSettings):
     CORS_ORIGINS: Union[List[str], str] = [
         "http://localhost:3000",
         "http://127.0.0.1:3000",
+        "https://apex-motorsport-archive.vercel.app",
     ]
+    CORS_ORIGIN_REGEX: Optional[str] = None
     GEMINI_API_KEY: Optional[str] = None
 
     @field_validator("CORS_ORIGINS", mode="before")
@@ -22,6 +24,14 @@ class Settings(BaseSettings):
         elif isinstance(v, (list, str)):
             return v
         raise ValueError(v)
+
+    @field_validator("CORS_ORIGIN_REGEX", mode="before")
+    @classmethod
+    def normalize_cors_origin_regex(cls, v: Optional[str]) -> Optional[str]:
+        if isinstance(v, str):
+            stripped = v.strip()
+            return stripped or None
+        return v
 
     model_config = SettingsConfigDict(
         env_file=".env",

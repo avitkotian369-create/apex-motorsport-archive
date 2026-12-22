@@ -5,20 +5,84 @@ from app.models.automotive import Brand, Car, Subsystem, Part, Fastener
 
 
 async def seed_data():
-    print("Re-initializing tables on Neon PostgreSQL...")
+    print("Initializing tables...")
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
 
-    async with AsyncSessionLocal() as session:
-        print("Clearing tables for deep architectural decomposition seed...")
-        await session.execute(delete(Fastener))
-        await session.execute(delete(Part))
-        await session.execute(delete(Car))
-        await session.execute(delete(Subsystem))
-        await session.execute(delete(Brand))
-        await session.commit()
+    async def get_or_create_subsystem(session, name: str, description: str) -> Subsystem:
+        existing = (
+            await session.execute(select(Subsystem).where(Subsystem.name == name))
+        ).scalar_one_or_none()
+        if existing:
+            existing.description = description
+            return existing
+        obj = Subsystem(name=name, description=description)
+        session.add(obj)
+        await session.flush()
+        return obj
 
-        print("Seeding 5 Primary Knolling Assembly Tiers (Subsystems)...")
+    async def get_or_create_brand(session, name: str, country: str, logo_url: str) -> Brand:
+        existing = (
+            await session.execute(select(Brand).where(Brand.name == name))
+        ).scalar_one_or_none()
+        if existing:
+            existing.country = country
+            existing.logo_url = logo_url
+            return existing
+        obj = Brand(name=name, country=country, logo_url=logo_url)
+        session.add(obj)
+        await session.flush()
+        return obj
+
+    async def get_or_create_car(
+        session,
+        *,
+        brand_id: int,
+        slug: str,
+        model: str,
+        trim: str,
+        year: int,
+        vin_prefix: str,
+        image_url: str,
+    ) -> Car:
+        existing = (
+            await session.execute(select(Car).where(Car.slug == slug))
+        ).scalar_one_or_none()
+        if not existing:
+            existing = (
+                await session.execute(select(Car).where(Car.vin_prefix == vin_prefix))
+            ).scalar_one_or_none()
+        if not existing:
+            existing = (
+                await session.execute(
+                    select(Car).where(Car.brand_id == brand_id, Car.model == model)
+                )
+            ).scalar_one_or_none()
+        if existing:
+            existing.brand_id = brand_id
+            existing.slug = slug
+            existing.model = model
+            existing.trim = trim
+            existing.year = year
+            existing.vin_prefix = vin_prefix
+            existing.image_url = image_url
+            await session.flush()
+            return existing
+        obj = Car(
+            brand_id=brand_id,
+            slug=slug,
+            model=model,
+            trim=trim,
+            year=year,
+            vin_prefix=vin_prefix,
+            image_url=image_url,
+        )
+        session.add(obj)
+        await session.flush()
+        return obj
+
+    async with AsyncSessionLocal() as session:
+        print("Seeding 5 Primary Knolling Assembly Tiers (Subsystems) idempotently...")
         categories_data = [
             {"name": "Aero Shell", "description": "Floating Outer Body Panels & Aero Shell (Hood, Splitters, Wings, Diffusers)"},
             {"name": "Monocoque", "description": "Bare Structural Unibody / Monocoque Frame, Safety Cell & Subframes"},
@@ -28,75 +92,92 @@ async def seed_data():
         ]
         subsystem_map = {}
         for cat in categories_data:
-            obj = Subsystem(**cat)
-            session.add(obj)
-            await session.flush()
+            obj = await get_or_create_subsystem(session, cat["name"], cat["description"])
             subsystem_map[obj.name] = obj
 
-        print("Seeding Brands...")
-        porsche = Brand(name="Porsche", country="Germany", logo_url="/logos/porsche.svg")
-        mclaren = Brand(name="McLaren", country="United Kingdom", logo_url="/logos/mclaren.svg")
-        ferrari = Brand(name="Ferrari", country="Italy", logo_url="/logos/ferrari.svg")
-        nissan = Brand(name="Nissan", country="Japan", logo_url="/logos/nissan.svg")
-        vw = Brand(name="Volkswagen", country="Germany", logo_url="/logos/vw.svg")
-        bmw = Brand(name="BMW", country="Germany", logo_url="/logos/bmw.svg")
-        session.add_all([porsche, mclaren, ferrari, nissan, vw, bmw])
-        await session.flush()
+        print("Seeding Brands idempotently...")
+        porsche = await get_or_create_brand(session, "Porsche", "Germany", "/logos/porsche.svg")
+        mclaren = await get_or_create_brand(session, "McLaren", "United Kingdom", "/logos/mclaren.svg")
+        ferrari = await get_or_create_brand(session, "Ferrari", "Italy", "/logos/ferrari.svg")
+        nissan = await get_or_create_brand(session, "Nissan", "Japan", "/logos/nissan.svg")
+        vw = await get_or_create_brand(session, "Volkswagen", "Germany", "/logos/vw.svg")
+        bmw = await get_or_create_brand(session, "BMW", "Germany", "/logos/bmw.svg")
 
-        print("Seeding 5 Primary Motorsport Cars + BMW M4 CSL...")
-        gt3_rs = Car(
+        print("Seeding 6 Homologated Motorsport Cars idempotently...")
+        gt3_rs = await get_or_create_car(
+            session,
             brand_id=porsche.id,
+            slug="porsche-911-gt3-rs",
             model="911 GT3 RS",
             trim="Weissach Homologation Package (992.1)",
             year=2024,
             vin_prefix="WP0AF2A9",
-            image_url="/assets/monocoque-exploded-v2.jpg",
+            image_url="/assets/porsche-gt3rs-knolling-teardown.jpg",
         )
-        mclaren_f1 = Car(
+        mclaren_f1 = await get_or_create_car(
+            session,
             brand_id=mclaren.id,
+            slug="mclaren-f1-xp5",
             model="F1 (XP5)",
             trim="Central Cockpit Le Mans Benchmark",
             year=1993,
             vin_prefix="SA9AB54B",
-            image_url="/assets/mclaren-f1-cutaway.jpg",
+            image_url="/assets/mclaren-f1-knolling-teardown.jpg",
         )
-        ferrari_f40 = Car(
+        ferrari_f40 = await get_or_create_car(
+            session,
             brand_id=ferrari.id,
+            slug="ferrari-f40",
             model="F40",
             trim="Tipo F120A Homologation",
             year=1987,
             vin_prefix="ZFFGJ34B",
-            image_url="/assets/ferrari-f40-cutaway.jpg",
+            image_url="/assets/ferrari-f40-knolling-teardown.jpg",
         )
-        skyline_r34 = Car(
+        skyline_r34 = await get_or_create_car(
+            session,
             brand_id=nissan.id,
+            slug="nissan-skyline-gtr-r34",
             model="Skyline GT-R (R34)",
             trim="V-Spec II Nürburgring Spec",
             year=1999,
             vin_prefix="BNR34-00",
-            image_url="/assets/skyline-r34-cutaway.jpg",
+            image_url="/assets/skyline-r34-knolling-teardown.jpg",
         )
-        golf_r = Car(
+        golf_r = await get_or_create_car(
+            session,
             brand_id=vw.id,
+            slug="volkswagen-golf-r-mk8",
             model="Golf R",
             trim="Mk8 20 Years Edition",
             year=2024,
             vin_prefix="WVWZZZCD",
-            image_url="/assets/vw-golfr-cutaway.jpg",
+            image_url="/assets/vw-golfr-knolling-teardown.jpg",
         )
-        bmw_m4 = Car(
+        bmw_m4 = await get_or_create_car(
+            session,
             brand_id=bmw.id,
+            slug="bmw-m4-csl",
             model="M4 CSL",
             trim="G82 Lightweight Homologation",
             year=2023,
             vin_prefix="WBS43AZ0",
             image_url="/assets/bmw-m4-knolling-teardown.jpg",
         )
-        session.add_all([gt3_rs, mclaren_f1, ferrari_f40, skyline_r34, golf_r, bmw_m4])
-        await session.flush()
 
-        # Helper function to seed 12-component knolling dossiers
+        # Helper function to seed 12-component knolling dossiers idempotently
         async def seed_car_components(car, components):
+            existing_parts = (
+                await session.execute(select(Part).where(Part.car_id == car.id))
+            ).scalars().all()
+            if existing_parts:
+                existing_part_ids = [p.id for p in existing_parts]
+                await session.execute(
+                    delete(Fastener).where(Fastener.part_id.in_(existing_part_ids))
+                )
+                await session.execute(delete(Part).where(Part.car_id == car.id))
+                await session.flush()
+
             for item in components:
                 part = Part(
                     car_id=car.id,

@@ -55,6 +55,7 @@ class SubsystemResponse(BaseModel):
 
 # Car Schemas
 class CarBase(BaseModel):
+    slug: Optional[str] = None
     model: str
     trim: Optional[str] = None
     year: int

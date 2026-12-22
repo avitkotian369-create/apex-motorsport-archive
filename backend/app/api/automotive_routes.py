@@ -35,6 +35,20 @@ async def list_cars(db: AsyncSession = Depends(get_db)):
     return result.scalars().all()
 
 
+@router.get("/cars/by-slug/{slug}", response_model=CarDetailResponse)
+async def get_car_detail_by_slug(slug: str, db: AsyncSession = Depends(get_db)):
+    query = (
+        select(Car)
+        .where(Car.slug == slug)
+        .options(selectinload(Car.parts).selectinload(Part.fasteners))
+    )
+    result = await db.execute(query)
+    car = result.scalar_one_or_none()
+    if not car:
+        raise HTTPException(status_code=404, detail="Car not found")
+    return car
+
+
 @router.get("/cars/{car_id}", response_model=CarDetailResponse)
 async def get_car_detail(car_id: int, db: AsyncSession = Depends(get_db)):
     query = (
