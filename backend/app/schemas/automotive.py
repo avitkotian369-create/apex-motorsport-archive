@@ -1,5 +1,5 @@
 from typing import List, Optional
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, field_validator
 
 
 # Fastener Schemas
@@ -82,3 +82,38 @@ class BrandResponse(BaseModel):
     logo_url: Optional[str] = None
     cars: List[CarResponse] = []
     model_config = ConfigDict(from_attributes=True)
+
+
+# AI Pit-Wall Engineering Q&A Schemas
+class PitWallPartContext(BaseModel):
+    callout_number: Optional[str] = None
+    name: Optional[str] = None
+    part_number: Optional[str] = None
+    material: Optional[str] = None
+    torque_spec: Optional[str] = None
+
+
+class PitWallAskRequest(BaseModel):
+    question: str
+    part_context: Optional[PitWallPartContext] = None
+
+    @field_validator("question", mode="before")
+    @classmethod
+    def validate_question(cls, v: str) -> str:
+        if not isinstance(v, str):
+            raise ValueError("Question must be a string")
+        cleaned = v.strip()
+        if len(cleaned) < 3:
+            raise ValueError("Question must be at least 3 characters")
+        if len(cleaned) > 600:
+            raise ValueError("Question must be 600 characters or fewer")
+        return cleaned
+
+
+class PitWallAskResponse(BaseModel):
+    slug: str
+    vehicle: str
+    answer: str
+    model: str
+    context_part_number: Optional[str] = None
+    grounded_part_count: int

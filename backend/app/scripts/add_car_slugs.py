@@ -89,7 +89,11 @@ async def ensure_slug_column_and_index() -> bool:
     return added_column
 
 
-async def migrate_car_slugs() -> None:
+async def migrate_car_slugs(dispose_engine: bool = False) -> dict:
+    """
+    Idempotently add `cars.slug` (plus unique index) and backfill known slugs.
+    Set `dispose_engine=True` only for standalone CLI runs so server pools stay open.
+    """
     print(f"Running idempotent cars.slug migration (dialect: {engine.dialect.name})...")
     added = await ensure_slug_column_and_index()
     print(f"Column `cars.slug`: {'ADDED' if added else 'already present'}")
@@ -98,26 +102,30 @@ async def migrate_car_slugs() -> None:
     already_synced = 0
     unmatched = []
 
-    async with AsyncSessionLocal() as session:
-        result = await session.execute(select(Car).order_by(Car.id))
-        cars = result.scalars().all()
+    try:
+        async with AsyncSessionLocal() as session:
+            result = await session.execute(select(Car).order_by(Car.id))
+            cars = result.scalars().all()
 
-        for car in cars:
-            target_slug = resolve_slug(car)
-            if not target_slug:
-                unmatched.append(
-                    {"id": car.id, "model": car.model, "vin_prefix": car.vin_prefix}
-                )
-                continue
+            for car in cars:
+                target_slug = resolve_slug(car)
+                if not target_slug:
+                    unmatched.append(
+                        {"id": car.id, "model": car.model, "vin_prefix": car.vin_prefix}
+                    )
+                    continue
 
-            if car.slug == target_slug:
-                already_synced += 1
-            else:
-                car.slug = target_slug
-                updated += 1
+                if car.slug == target_slug:
+                    already_synced += 1
+                else:
+                    car.slug = target_slug
+                    updated += 1
 
-        if updated:
-            await session.commit()
+            if updated:
+                await session.commit()
+    finally:
+        if dispose_engine:
+            await engine.dispose()
 
     print(f"Updated rows: {updated}")
     print(f"Already synced rows: {already_synced}")
@@ -128,6 +136,13 @@ async def migrate_car_slugs() -> None:
     else:
         print("Unmatched rows: 0")
 
+    return {
+        "added_column": added,
+        "updated": updated,
+        "already_synced": already_synced,
+        "unmatched": unmatched,
+    }
+
 
 if __name__ == "__main__":
-    asyncio.run(migrate_car_slugs())
+    asyncio.run(migrate_car_slugs(dispose_engine=True))

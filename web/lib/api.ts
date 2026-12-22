@@ -1,12 +1,50 @@
-const API_BASE_URL = credentialsBaseUrl();
-
-function credentialsBaseUrl(): string {
-  if (typeof window !== "undefined") {
-    // Client-side execution: target FastAPI default port
-    return process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+function resolveApiBaseUrl(): string {
+  const configured = (process.env.NEXT_PUBLIC_API_URL || "").trim().replace(/\/+$/, "");
+  if (configured && configured !== "undefined" && configured !== "null") {
+    return configured;
   }
-  // Server-side execution
-  return process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
+  if (typeof window !== "undefined") {
+    const host = window.location.hostname;
+    if (host === "localhost" || host === "127.0.0.1") {
+      return "http://localhost:8000";
+    }
+    return "";
+  }
+  return "";
+}
+
+const API_BASE_URL = resolveApiBaseUrl();
+
+export class ApiError extends Error {
+  status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+  }
+}
+
+export interface PitWallPartContext {
+  callout_number?: string;
+  name?: string;
+  part_number?: string;
+  material?: string;
+  torque_spec?: string;
+}
+
+export interface PitWallAskPayload {
+  question: string;
+  part_context?: PitWallPartContext | null;
+}
+
+export interface PitWallAskResponse {
+  slug: string;
+  vehicle: string;
+  answer: string;
+  model: string;
+  context_part_number?: string | null;
+  grounded_part_count: number;
 }
 
 export interface FastenerItem {
@@ -51,6 +89,7 @@ export interface SubsystemItem {
 export interface CarSummary {
   id: number;
   brand_id: number;
+  slug?: string | null;
   model: string;
   trim?: string | null;
   year: number;
@@ -370,29 +409,118 @@ export const FALLBACK_CAR_DETAILS: Record<number, CarDetail> = {
 };
 
 /**
- * Resilient fetch with fast timeout (1500ms).
- * If the backend is cold-starting on Render, aborts gracefully and falls back to mock data.
+ * Resilient fetch with timeout and optional caller AbortSignal.
+ * If the backend is cold-starting on Render, aborts gracefully.
  */
-async function fetchWithTimeout(url: string, options: RequestInit = {}, timeoutMs = 1500): Promise<Response> {
+async function fetchWithTimeout(
+  url: string,
+  options: RequestInit = {},
+  timeoutMs = 1500,
+  externalSignal?: AbortSignal
+): Promise<Response> {
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+
+  const onExternalAbort = () => controller.abort();
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      clearTimeout(timeoutId);
+      throw new DOMException("Aborted", "AbortError");
+    }
+    externalSignal.addEventListener("abort", onExternalAbort, { once: true });
+  }
 
   try {
     const response = await fetch(url, {
       ...options,
       signal: controller.signal,
     });
-    clearTimeout(timeoutId);
     return response;
-  } catch (err) {
+  } finally {
     clearTimeout(timeoutId);
-    throw err;
+    if (externalSignal) {
+      externalSignal.removeEventListener("abort", onExternalAbort);
+    }
   }
+}
+
+export async function getCarBySlug(
+  slug: string,
+  signal?: AbortSignal
+): Promise<CarDetail | null> {
+  if (!API_BASE_URL) return null;
+  const cleanSlug = encodeURIComponent(slug.trim());
+  const url = `${API_BASE_URL}/api/automotive/cars/by-slug/${cleanSlug}`;
+
+  const res = await fetchWithTimeout(
+    url,
+    { cache: "no-store" },
+    4500,
+    signal
+  );
+
+  if (!res.ok) {
+    throw new ApiError(res.status, `API returned HTTP ${res.status}`);
+  }
+  return await res.json();
+}
+
+export async function askPitWall(
+  slug: string,
+  payload: PitWallAskPayload,
+  signal?: AbortSignal
+): Promise<PitWallAskResponse> {
+  if (!API_BASE_URL) {
+    throw new ApiError(
+      0,
+      "Backend API URL is not configured (set NEXT_PUBLIC_API_URL)."
+    );
+  }
+  const cleanSlug = encodeURIComponent(slug.trim());
+  const url = `${API_BASE_URL}/api/automotive/cars/by-slug/${cleanSlug}/ask`;
+
+  let res: Response;
+  try {
+    res = await fetchWithTimeout(
+      url,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+        cache: "no-store",
+      },
+      22000,
+      signal
+    );
+  } catch (err) {
+    if (err instanceof DOMException && err.name === "AbortError") {
+      throw new ApiError(504, "Pit-Wall request timed out. Backend may be waking up.");
+    }
+    throw new ApiError(0, "Unable to reach the Pit-Wall backend right now.");
+  }
+
+  if (!res.ok) {
+    let detail = `Request failed (HTTP ${res.status})`;
+    try {
+      const body = await res.json();
+      if (typeof body?.detail === "string") {
+        detail = body.detail;
+      } else if (Array.isArray(body?.detail) && body.detail[0]?.msg) {
+        detail = String(body.detail[0].msg);
+      }
+    } catch {
+      // keep fallback detail
+    }
+    throw new ApiError(res.status, detail);
+  }
+
+  return await res.json();
 }
 
 export const automotiveApi = {
   async getHealth(): Promise<{ status: string; service: string }> {
     try {
+      if (!API_BASE_URL) throw new Error("API unconfigured");
       const res = await fetchWithTimeout(`${API_BASE_URL}/api/health`, { cache: "no-store" });
       if (!res.ok) throw new Error("Backend offline");
       return await res.json();
@@ -403,6 +531,7 @@ export const automotiveApi = {
 
   async getBrands(): Promise<BrandItem[]> {
     try {
+      if (!API_BASE_URL) throw new Error("API unconfigured");
       const res = await fetchWithTimeout(`${API_BASE_URL}/api/automotive/brands`, { cache: "no-store" });
       if (!res.ok) throw new Error("Failed to fetch brands");
       return await res.json();
@@ -413,6 +542,7 @@ export const automotiveApi = {
 
   async getSubsystems(): Promise<SubsystemItem[]> {
     try {
+      if (!API_BASE_URL) throw new Error("API unconfigured");
       const res = await fetchWithTimeout(`${API_BASE_URL}/api/automotive/subsystems`, { cache: "no-store" });
       if (!res.ok) throw new Error("Failed to fetch subsystems");
       return await res.json();
@@ -423,6 +553,7 @@ export const automotiveApi = {
 
   async getCars(): Promise<CarSummary[]> {
     try {
+      if (!API_BASE_URL) throw new Error("API unconfigured");
       const res = await fetchWithTimeout(`${API_BASE_URL}/api/automotive/cars`, { cache: "no-store" });
       if (!res.ok) throw new Error("Failed to fetch cars");
       return await res.json();
@@ -433,6 +564,7 @@ export const automotiveApi = {
 
   async getCarDetail(carId: number): Promise<CarDetail> {
     try {
+      if (!API_BASE_URL) throw new Error("API unconfigured");
       const res = await fetchWithTimeout(`${API_BASE_URL}/api/automotive/cars/${carId}`, { cache: "no-store" });
       if (!res.ok) throw new Error(`Failed to fetch car detail for id ${carId}`);
       return await res.json();
@@ -443,6 +575,7 @@ export const automotiveApi = {
 
   async getCarFasteners(carId: number): Promise<FastenerItem[]> {
     try {
+      if (!API_BASE_URL) throw new Error("API unconfigured");
       const res = await fetchWithTimeout(`${API_BASE_URL}/api/automotive/cars/${carId}/fasteners`, { cache: "no-store" });
       if (!res.ok) throw new Error(`Failed to fetch fasteners for car ${carId}`);
       return await res.json();

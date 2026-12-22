@@ -16,7 +16,8 @@ import {
   Copy,
   Check,
   Printer,
-  FileJson
+  FileJson,
+  Radio
 } from "lucide-react";
 import {
   TargetCallout,
@@ -28,11 +29,13 @@ import {
   BenchmarkCarMeta
 } from "@/components/blueprint/blueprint-canvas";
 import { ChassisSwitcher } from "@/components/navigation/chassis-switcher";
+import { PitWallDrawer } from "@/components/blueprint/pit-wall-drawer";
 import {
   exportBomCsv,
   exportDossierJson,
   formatDossierMarkdown
 } from "@/lib/export-dossier";
+import { CarDetail, getCarBySlug, PitWallPartContext } from "@/lib/api";
 
 interface PageProps {
   params: Promise<{ slug: string }>;
@@ -208,6 +211,14 @@ export default function CarCadTerminalPage({ params }: PageProps) {
   const [showGrid, setShowGrid] = useState<boolean>(true);
   const [caliperMeasurement, setCaliperMeasurement] = useState<boolean>(false);
 
+  // Live API hydration state (non-blocking; instant render from static archive)
+  const [liveCarData, setLiveCarData] = useState<CarDetail | null>(null);
+  const [dataSource, setDataSource] = useState<"live" | "cache">("cache");
+
+  // AI Pit-Wall Drawer state
+  const [pitWallOpen, setPitWallOpen] = useState(false);
+  const [contextCleared, setContextCleared] = useState(false);
+
   // Two-way synchronization row refs
   const cardRefs = useRef<Record<number, HTMLDivElement | null>>({});
 
@@ -221,10 +232,73 @@ export default function CarCadTerminalPage({ params }: PageProps) {
     };
   }, []);
 
-  // 3. Knolling Callouts for this Vehicle
-  const allPins: TargetCallout[] = useMemo(() => {
+  // Background fetch for verified DB fields with cold-start fallback
+  useEffect(() => {
+    const controller = new AbortController();
+    setLiveCarData(null);
+    setDataSource("cache");
+
+    getCarBySlug(carKey, controller.signal)
+      .then((data) => {
+        if (controller.signal.aborted) return;
+        if (data && Array.isArray(data.parts) && data.parts.length > 0) {
+          setLiveCarData(data);
+          setDataSource("live");
+        } else {
+          setDataSource("cache");
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setDataSource("cache");
+        }
+      });
+
+    return () => controller.abort();
+  }, [carKey]);
+
+  // 3. Static knolling pins + non-destructive live DB overlay (never overrides x/y coordinates)
+  const staticPins: TargetCallout[] = useMemo(() => {
     return getHomologatedVehicleKnollingPins(carKey, "all");
   }, [carKey]);
+
+  const allPins: TargetCallout[] = useMemo(() => {
+    if (!liveCarData || !liveCarData.parts?.length) return staticPins;
+
+    const byPartNumber = new Map<string, (typeof liveCarData.parts)[number]>();
+    const byName = new Map<string, (typeof liveCarData.parts)[number]>();
+    for (const part of liveCarData.parts) {
+      if (part.part_number) byPartNumber.set(part.part_number.trim().toUpperCase(), part);
+      if (part.name) byName.set(part.name.trim().toLowerCase(), part);
+    }
+
+    return staticPins.map((pin) => {
+      const match =
+        byPartNumber.get(pin.part_number.trim().toUpperCase()) ||
+        byName.get(pin.name.trim().toLowerCase());
+      if (!match) return pin;
+
+      const f0 = match.fasteners?.[0];
+      const liveTorque = f0
+        ? `${f0.thread_size} ${f0.grade} (${f0.torque_spec_nm} Nm)`
+        : match.joint_spec || pin.torqueSpec;
+
+      return {
+        ...pin,
+        part_number: match.part_number || pin.part_number,
+        material: match.material || pin.material,
+        substrate: match.material || pin.substrate,
+        torqueSpec: liveTorque || pin.torqueSpec,
+      };
+    });
+  }, [staticPins, liveCarData]);
+
+  // Re-enable part context automatically when user selects a different pin
+  useEffect(() => {
+    if (selectedCalloutId !== null) {
+      setContextCleared(false);
+    }
+  }, [selectedCalloutId]);
 
   // Filtered or full pins list depending on user preference
   const displayedPins = useMemo(() => {
@@ -233,6 +307,23 @@ export default function CarCadTerminalPage({ params }: PageProps) {
     }
     return allPins;
   }, [allPins, filterIsolatedOnly, activeTier]);
+
+  const livePartCount = liveCarData?.parts?.length ?? allPins.length;
+
+  const activePitWallPart: PitWallPartContext | null = useMemo(() => {
+    if (contextCleared) return null;
+    const focusId = hoveredCalloutId ?? selectedCalloutId;
+    if (focusId === null) return null;
+    const found = allPins.find((p) => p.id === focusId);
+    if (!found) return null;
+    return {
+      callout_number: found.num,
+      name: found.name,
+      part_number: found.part_number,
+      material: found.substrate || found.material,
+      torque_spec: found.torqueSpec || found.spec,
+    };
+  }, [contextCleared, hoveredCalloutId, selectedCalloutId, allPins]);
 
   const exportMeta = useMemo(() => ({ ...carInfo, slug: carKey }), [carInfo, carKey]);
 
@@ -333,10 +424,30 @@ export default function CarCadTerminalPage({ params }: PageProps) {
             <ChassisSwitcher currentSlug={carKey} />
           </div>
 
-          {/* Right: Subtle CAD terminal metadata */}
-          <div className="hidden md:flex items-center gap-2 text-[10px] font-mono text-slate-500 tracking-wider shrink-0">
-            <span className="w-1.5 h-1.5 rounded-full bg-[#D2FF00] animate-pulse" />
-            <span>MONOCOQUE CAD // ISO 7200</span>
+          {/* Right: Live API / Archive status indicator + Pit-Wall trigger */}
+          <div className="print-hide flex items-center gap-2 sm:gap-3 text-[10px] font-mono tracking-wider shrink-0 tabular-nums">
+            <div
+              className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#0D111A]/95 border border-white/10"
+              title={dataSource === "live" ? "Hydrated from live FastAPI backend" : "Showing instant local archive snapshot"}
+            >
+              <span
+                className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                  dataSource === "live" ? "bg-[#D2FF00]" : "bg-slate-500"
+                }`}
+              />
+              <span className={dataSource === "live" ? "text-[#D2FF00] font-bold" : "text-slate-400"}>
+                {dataSource === "live" ? "DATA: LIVE API" : "DATA: ARCHIVE CACHE"}
+              </span>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setPitWallOpen(true)}
+              className="px-2.5 py-1 rounded-lg bg-[#0D111A]/95 border border-[#D2FF00]/40 hover:bg-[#D2FF00] text-[#D2FF00] hover:text-black font-bold transition-colors flex items-center gap-1.5 cursor-pointer"
+            >
+              <Radio className="w-3 h-3 shrink-0" />
+              <span>[ ASK PIT WALL ]</span>
+            </button>
           </div>
         </div>
       </header>
@@ -552,6 +663,15 @@ export default function CarCadTerminalPage({ params }: PageProps) {
               <div className="print-hide flex flex-wrap items-center gap-1.5 font-mono text-[11px] tabular-nums">
                 <button
                   type="button"
+                  onClick={() => setPitWallOpen(true)}
+                  className="px-2.5 py-1.5 rounded-lg bg-[#0D111A]/95 border border-[#D2FF00]/40 hover:border-[#D2FF00] hover:bg-[#D2FF00] text-[#D2FF00] hover:text-black font-bold transition-colors flex items-center gap-1.5 cursor-pointer"
+                  title="Open AI Pit-Wall Engineering Drawer"
+                >
+                  <Radio className="w-3 h-3" />
+                  <span>ASK PIT WALL</span>
+                </button>
+                <button
+                  type="button"
                   onClick={() => exportBomCsv(exportMeta, displayedPins)}
                   className="px-2.5 py-1.5 rounded-lg bg-[#0D111A]/95 border border-white/10 hover:border-[#D2FF00] text-[#CBD5E1] hover:text-[#D2FF00] transition-colors flex items-center gap-1.5 cursor-pointer"
                   title="Download Bill of Materials as RFC 4180 CSV"
@@ -607,7 +727,7 @@ export default function CarCadTerminalPage({ params }: PageProps) {
               <span className="text-[#717E94] text-[11px]">ACTIVE ISOLATION:</span>
               <span className="px-2.5 py-1 rounded-lg bg-[#D2FF00]/10 text-[#D2FF00] border border-[#D2FF00]/30 font-bold uppercase text-[11px]">
                 {activeTier === "all"
-                  ? `ALL PARTS (${allPins.length}/${allPins.length})`
+                  ? `ALL PARTS (${livePartCount}/${livePartCount})`
                   : `${activeTier.toUpperCase()} LAYER (${allPins.filter((p) => p.tier === activeTier).length} PARTS)`}
               </span>
               {activeTier !== "all" && (
@@ -804,6 +924,15 @@ export default function CarCadTerminalPage({ params }: PageProps) {
           </div>
         </section>
       </main>
+
+      <PitWallDrawer
+        open={pitWallOpen}
+        onClose={() => setPitWallOpen(false)}
+        carSlug={carKey}
+        carName={carInfo.name}
+        activePart={activePitWallPart}
+        onClearPartContext={() => setContextCleared(true)}
+      />
     </div>
   );
 }

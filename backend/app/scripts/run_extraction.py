@@ -31,7 +31,7 @@ def generate_synthetic_schematic(output_path: Path) -> Path:
     for x in range(0, width, 50):
         draw.line([(x, 0), (x, height)], fill="#132337", width=1)
     for y in range(0, height, 50):
-        draw.line([(0, y), (y, width)], fill="#132337", width=1)
+        draw.line([(0, y), (width, y)], fill="#132337", width=1)
 
     # Outer border
     draw.rectangle([(20, 20), (width - 20, height - 20)], outline="#0ea5e9", width=2)
@@ -103,12 +103,15 @@ def main():
     test_image_path = test_image_dir / "sample_bumper_schematic.png"
     generate_synthetic_schematic(test_image_path)
 
-    # 2. Check API key presence
+    # 2. Check API key presence without printing any substring of the key
     api_key = os.getenv("GEMINI_API_KEY") or settings.GEMINI_API_KEY
-    if api_key:
-        print(f"[OK] GEMINI_API_KEY found ({api_key[:6]}...{api_key[-4:]}). Using live Gemini model.")
+    key_present = bool(api_key and api_key.strip() and api_key.strip() != "your_gemini_api_key_here")
+    print(f"GEMINI_API_KEY detected: {'yes' if key_present else 'no'}")
+    if key_present:
+        print("[OK] Using live Gemini model.")
     else:
-        print("[INFO] No GEMINI_API_KEY detected. Running with simulated extraction service fallback.")
+        print("[INFO] Running with simulated extraction service fallback.")
+        api_key = None
 
     # 3. Instantiate extraction service
     service = GeminiExtractionService(api_key=api_key)

@@ -1,3 +1,4 @@
+import logging
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -6,13 +7,32 @@ from app.core.config import settings
 from app.core.database import engine, Base
 from app.api.routes import router as tasks_router
 from app.api.automotive_routes import router as automotive_router
+from app.scripts.add_car_slugs import migrate_car_slugs
+
+logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Initialize SQLite/Postgres tables on startup
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
+    # Initialize SQLite/Postgres tables and run idempotent cars.slug migration on startup
+    try:
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+    except Exception as exc:
+        logger.warning("Startup table initialization skipped/failed: %s", exc)
+
+    try:
+        summary = await migrate_car_slugs(dispose_engine=False)
+        logger.info(
+            "Startup cars.slug migration complete (added_column=%s, updated=%d, already_synced=%d, unmatched=%d)",
+            summary["added_column"],
+            summary["updated"],
+            summary["already_synced"],
+            len(summary["unmatched"]),
+        )
+    except Exception as exc:
+        logger.warning("Startup cars.slug migration skipped/failed: %s", exc)
+
     yield
     # Cleanup on shutdown
     await engine.dispose()
